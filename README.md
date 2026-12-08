@@ -386,6 +386,16 @@ To try a package without building anything, add a drop-in with
 `[Container]` / `ReadOnly=false`: `sudo pacman -S` then writes to the
 container's own layer, which is gone at the next restart.
 
+## SSH keys
+
+Two options, usable together:
+
+- **The box's own key**: `ssh-keygen` inside. It persists in the box's
+  `/home` and can be revoked on its own.
+- **Your host keys**: the `50-ssh-keys` drop-in mounts the owning
+  account's `~/.ssh` read-only. Everything running as the box user can
+  read them, so leave it out for untrusted code.
+
 ## Homebrew
 
 Every box gets Homebrew for its login user, at

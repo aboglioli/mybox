@@ -25,6 +25,7 @@ A throwaway box is just another name, `just install test` →
 | `20-gpu.conf` | `/dev/dri`, `/dev/snd`, `/dev/input` — what the owning account may open, not keyboards |
 | `30-nvidia.conf` | `AddDevice=nvidia.com/gpu=all` via CDI — device nodes and host userland, nothing installed inside |
 | `40-virt.conf` | `/dev/kvm`, `/dev/vhost-net` and the virt variant image (`just build-variant virt`) |
+| `50-ssh-keys.conf` | the owning account's `~/.ssh`, read-only |
 | `60-shared-folder.conf` | bind `/mnt/shared` |
 | `85-publish-ssh.conf` | expose the box's sshd at `<host>:2222` |
 

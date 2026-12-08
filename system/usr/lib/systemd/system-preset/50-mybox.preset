@@ -24,7 +24,7 @@ enable systemd-networkd-wait-online.service
 enable systemd-resolved.service
 
 # No seed or overlay units to list: /usr/libexec/mybox/preinit assembles
-# /etc, /var, /usr and /opt before systemd starts, so by the time presets
+# /etc, /var and /opt before systemd starts, so by the time presets
 # matter every tree is already in place.
 
 # Create the runtime-configured login user (MYBOX_USER/UID/GID/SHELL

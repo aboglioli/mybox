@@ -13,10 +13,10 @@ name is also its hostname, container name and state directory
 (`/srv/users/<uid>/<name>`). The default box is `mybox`.
 
 It is intended to feel like a small user OS, not an app container:
-real login sessions, SSH, background services, rootless and rootful
+a read-only `/usr`, real login sessions, SSH, background services, rootless and rootful
 podman inside, Flatpak, the GPU through CDI with nothing installed
-inside, KVM. Apps beyond the base come from Flatpak, Homebrew or
-pacman inside the box, not from extra images.
+inside, KVM. Apps beyond the base come from Flatpak, Homebrew or mise
+inside the box; system packages come from an image built `FROM` this one.
 
 ```
 mybox/
@@ -24,6 +24,7 @@ mybox/
 ├── justfile                     # build images + install/drive the quadlet
 ├── mybox@.container             # rootless user quadlet template, one instance per box
 ├── container.env.example        # MYBOX_* runtime config template
+├── variants/                    # images built FROM the base
 ├── container/                   # quadlet drop-ins (see container/README.md)
 ├── host/mybox-gui.service       # HOST user unit: shares the session's sockets
 └── system/                      # image config tree (Containerfile COPY)
@@ -39,18 +40,18 @@ mybox/
 
 ## Root model
 
-Immutable image + writable state, one pattern everywhere: **every tree
-the image owns is an overlay of image-lower + host-upper, and every
-upper lives in a single host bind**. `/usr/libexec/mybox/preinit`
-assembles them as PID 1 and then execs systemd. The container is
-disposable — quadlet removes and recreates it on every stop/restart/
-boot; nothing of value lives inside it.
+Read-only image + writable state. `/usr` is the image's and cannot be
+written. `/etc` is an overlay of image-lower + host-upper, and the upper
+lives in a single host bind. `/usr/libexec/mybox/preinit` assembles it as
+PID 1 and then execs systemd. The container is disposable — quadlet
+removes and recreates it on every stop/restart/boot; nothing of value
+lives inside it.
 
 | Host | In container | Mechanism |
 |---|---|---|
-| `/srv/users/<uid>/<name>` | `/.mybox` | the one state bind — holds every overlay upper. Never itself overlaid |
+| `/srv/users/<uid>/<name>` | `/.mybox` | the one state bind — holds the overlay upper and the binds. Never itself overlaid |
 | `/srv/users/<uid>/<name>/etc/diff` | `/etc` | overlay upper; **lower is the image's `/etc`** |
-| `/srv/users/<uid>/<name>/usr/diff` | `/usr` | overlay upper; lower is the image's `/usr` — pacman installs, NVIDIA userland |
+| — | `/usr` | the image's, read-only (`ReadOnly=true`) |
 | `/srv/users/<uid>/<name>/var` | `/var` | **plain bind** — no image layer worth keeping |
 | `/srv/users/<uid>/<name>/opt` | `/opt` | **plain bind** — the image ships nothing here |
 | `/srv/users/<uid>/<name>/var/lib/containers` | `/var/lib/containers` | ordinary subdirectory of the `/var` bind |
@@ -59,13 +60,10 @@ boot; nothing of value lives inside it.
 | `/srv/users/<uid>/<name>/srv` | `/srv` | raw bind, empty by contract — nested-quadlet service data |
 | `/srv/users/<uid>/<name>/container.env` | env for PID 1 | optional `MYBOX_*` runtime config |
 
-**Only `/etc` and `/usr` are overlays.** Those are the trees whose image
-content is worth layering under. `/var` and `/opt` are plain binds: the
-image ships 5 files and 5 symlinks in `/var` (the rest is empty
-directories) and nothing at all in `/opt`, and `tmpfiles.d` rebuilds what
-matters on every boot. That removes a whole mechanism — with `/var` bound
-directly, the bulk payloads are ordinary subdirectories instead of binds
-punched back through an overlay.
+**Only `/etc` is an overlay.** It is the writable tree whose image content
+is worth layering under. `/var` and `/opt` are plain binds: the image
+ships almost nothing there, and `tmpfiles.d` rebuilds what matters on
+every boot.
 
 **Nothing is seeded.** The image tree *is* the lower, so an empty upper
 is already a complete `/etc` — 116 entries on first boot. The seed
@@ -74,14 +72,8 @@ worst property: a newer image's `/etc` changes now reach an existing
 box instead of being frozen at whatever was copied once. Files you edit
 copy up and keep winning; files you never touched track the image.
 
-**Why one state bind rather than an upper inside each tree.** The kernel
-refuses overlayfs as an upperdir, so an upper cannot live under a tree
-that is itself overlaid — putting `/usr`'s upper in `/var/lib/mybox`
-stops working the instant `/var` becomes an overlay. A bind that is
-never overlaid removes the ordering problem entirely: there is no tree
-that must be mounted before the thing holding its own upper. (This is
-the chicken-and-egg that kept `/etc` a plain mount in sibling myosi,
-where no such host bind exists before PID 1.)
+**Why one state bind.** The kernel refuses overlayfs as an upperdir, so
+the upper lives under a path that is never itself overlaid.
 
 **Why a pre-init and not a unit.** PID 1 reads `/etc` — machine-id,
 preset symlinks, masks — before any unit can run, so an `/etc` overlay
@@ -100,8 +92,8 @@ path below a user-owned `/var` as an unsafe transition, silently skipping
 `/var/lib/pacman`. Only the directories themselves; their contents were
 written from inside.
 
-Inside, `/root` symlinks to `/var/roothome` and `/var/lib/pacman` to
-`/usr/lib/pacman`, so both ride their tree's overlay. `/run`, `/tmp` and
+Inside, `/root` symlinks to `/var/roothome`, and `/var/lib/pacman` to the
+image's `/usr/lib/pacman`, so `pacman -Q` describes exactly what runs. `/run`, `/tmp` and
 `/var/tmp` are tmpfs, wiped every start. The **journal is persistent**:
 podman puts a tmpfs at `/var/log/journal`, but the pre-init deliberately
 does not park it, so `/var` owns the path and the journal survives a
@@ -116,30 +108,25 @@ exist — and fails with `unable to find user`. `podman exec -u 1000`
 works, and `just enter` resolves the name inside with `runuser`. Anything
 running *in* the container (sshd, login, su, systemd) is unaffected.
 
-**The pristine lower stays reachable.** Once an overlay is mounted its
-lower has no name left, so the pre-init publishes each one read-only at
-`/run/mybox/lower/<tree>` first. That is the actual lower rather than a
-copy of it, so "what has this box changed?" is answerable from inside
-and cannot drift from what the box is really layered on:
+**The pristine lower stays reachable.** Once the overlay is mounted its
+lower has no name left, so the pre-init publishes it read-only at
+`/run/mybox/lower/etc` first, so "what has this box changed?" is
+answerable from inside:
 
 ```bash
 mybox diff          # /etc versus its lower — user db, ssh host keys, …
-mybox diff usr      # empty unless you installed something at runtime
 mybox list          # same question, paths only, no content comparison
 ```
 
 Use `mybox list`, not a bare `find /.mybox/etc/diff -type f`: a deleted
 image file leaves a **whiteout** (a character device 0:0, not a regular
-file), so `-type f` reports every deletion as "unchanged" — the one wrong
-answer. `list` reads both.
+file), so `-type f` reports every deletion as "unchanged".
 
-Factory reset is per tree and non-destructive to data:
-`rm -rf /srv/users/<uid>/<name>/etc/diff` while stopped resets configuration and
-leaves `/home`, the flatpak apps and the container images alone. Only
-`/etc` and `/usr` have a `diff` to reset; `/var` and `/opt` are plain
-binds, so there you delete the path itself. For a
-single path use `mybox reset <path>` instead, and `mybox prune` to drop
-overrides that have stopped overriding anything after a rebase.
+Factory reset is non-destructive to data:
+`rm -rf /srv/users/<uid>/<name>/etc/diff` while stopped resets
+configuration and leaves `/home`, the flatpak apps and the container
+images alone. For a single path use `mybox reset <path>`, and
+`mybox prune` to drop overrides that have stopped overriding anything.
 
 **The pre-init fails the container rather than boot a degraded box.** A
 missing state bind, a tree that cannot be overlaid, or a bulk payload that
@@ -365,11 +352,39 @@ else — group binding then retargets to the actual owner, so a renamed
 `MYBOX_USER` over a persistent `/etc` can never wedge the unit).
 Supplementary groups are re-applied on every start: `wheel video render
 input audio kvm libvirt` plus anything listed in
-`/usr/share/mybox/user-groups.d/*.conf`. That is what makes a package
-installed later into the `/usr` overlay (libvirt, docker) reach the user
-without a manual `usermod` — its group exists at the next boot and gets
-bound then. Variant images add their own groups by shipping a file in
+`/usr/share/mybox/user-groups.d/*.conf`. That is what makes a box that moves to a
+variant image (libvirt, docker) reach its groups without a manual
+`usermod`. Variant images add their own groups by shipping a file in
 that directory instead of patching the script (see its `README`).
+
+## Adding software
+
+| What | Where |
+|---|---|
+| CLI and TUI tools | Homebrew, in `/home` |
+| language runtimes, developer CLIs | mise (in the image), installs into `/home` |
+| GUI apps | Flatpak |
+| services | nested quadlets or user units |
+| system packages | a variant image |
+
+The base ships `base-devel` and keeps headers, so cgo, Rust linking and
+native modules compile out of the box.
+
+**Variants** are Containerfiles under `variants/` that start `FROM` the
+base. The base pins Arch to one snapshot date and keeps that mirrorlist,
+so `pacman -Sy <pkg>` in a variant never partially upgrades it. Only the
+added layers take extra disk.
+
+```bash
+just build-variant virt     # localhost/mybox-virt:local, used by 40-virt
+```
+
+A box picks its image with an `Image=` line in a drop-in. Rebuild
+variants after every base update.
+
+To try a package without building anything, add a drop-in with
+`[Container]` / `ReadOnly=false`: `sudo pacman -S` then writes to the
+container's own layer, which is gone at the next restart.
 
 ## Homebrew
 
@@ -523,9 +538,8 @@ re-pull nested images and flatpaks.
 
 ## Rebasing: what a new image changes on an existing box
 
-Because every image-owned tree is an overlay with the image as the
-lower, a rebase behaves the same way in `/etc` as it always has in
-`/usr`:
+`/usr` is simply the new image's. In `/etc`, the overlay with the image as
+the lower:
 
 | On the box | After pulling a newer image |
 |---|---|
@@ -549,15 +563,10 @@ The image still snapshots `/usr/share/factory/{etc,var}`: systemd's own
 `tmpfiles.d` copies from it, and it stays a useful reference to diff a
 box against. Nothing seeds from it any more.
 
-The pacman db is NOT part of the persistent `/var`: it lives inside
-the image at `/usr/lib/pacman` (SteamOS-style; `/var/lib/pacman` is a
-tmpfiles-managed symlink). Db and files travel through the same `/usr`
-overlay — the image lower carries both for baked packages, your pacman
-installs write both to the upperdir — so a rebase can never desync
-them (a persisted db goes stale against the new `/usr` and every
-install dies on "conflicting files"). Corollary: in-place upgrades of
-image-shipped packages shadow the image until the overlay diff is
-reset; prefer rebasing the image over upgrading it from inside.
+**A box that had a writable `/usr`** keeps its old `usr/diff` directory,
+which is now ignored (the pre-init warns). List it before updating
+(`mybox list usr` on the old image), move what you need into a variant,
+then delete it.
 
 ## Enabling units: plain `enable`, no target drop-ins
 
@@ -583,21 +592,8 @@ myosi project one mis-wired condition unit produced 27,380 restarts in
 the boot transaction is frozen, which is what a sysext merge does — and
 that is precisely the situation mybox does not have.
 
-**`systemctl enable` sticks for runtime-installed units too.** This used
-to be false: the `/usr` overlay was mounted by a service at sysinit,
-i.e. after PID 1 had already frozen the boot job graph, so a unit that
-arrived via `pacman -S` was a dangling enable symlink that boot dropped
-with a warning and it needed one manual `systemctl start` per boot. The
-pre-init mounts `/usr` before systemd exists, so the unit file is simply
-there when the transaction is built — verified by installing a unit at
-runtime, enabling it, and restarting the container: `active`, `enabled`.
-
-Nothing optional is still wired in the base image, but for a different
-reason: a drop-in naming `virtqemud.socket` is evaluated on EVERY box,
-so one without libvirt logs `Unit not found` per unit per boot and
-carries them forever in `systemctl list-units --state=not-found` — 19
-phantom units for libvirt alone. Install the package, then
-`systemctl enable --now` its units like on any other machine.
+Optional units belong to the variant that ships their package:
+`systemctl enable` at its build time puts the link in the image's `/etc`.
 
 ## In-container CLI
 
@@ -607,12 +603,10 @@ justfile. Slot convention: 00-49 shipped, 50-99 local additions.
 
 | Recipe | What it does |
 |---|---|
-| `list [tree]` | what this box changed, by path — `changed` from the upper's files, `deleted` from its whiteouts |
-| `diff [tree]` | the same question with content, compared against the overlay's real lower |
-| `reset <path>` | stop overriding one path so it follows the image again (restart to apply). `/etc` and `/usr` only |
-| `prune [tree] [apply]` | find overrides that no longer override anything — upper files identical to the image, whiteouts hiding files it no longer ships |
-
-Overlay trees are `etc` (default) and `usr`.
+| `list` | what this box changed in `/etc`, by path — `changed` from the upper's files, `deleted` from its whiteouts |
+| `diff` | the same question with content, compared against the overlay's real lower |
+| `reset <path>` | stop overriding one `/etc` path so it follows the image again (restart to apply) |
+| `prune [apply]` | find overrides that no longer override anything |
 
 ## License
 

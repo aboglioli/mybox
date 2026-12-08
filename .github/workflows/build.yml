@@ -122,6 +122,7 @@ jobs:
 
                 # Box root must not be the owning account, and PID 1 must be
                 # box root running the pre-init, or nothing is overlaid.
+                grep -q -- "--read-only" $u
                 grep -q -- "--userns keep-id:uid=1000,gid=1000" $u
                 grep -q -- "--user 0:0" $u
                 grep -q "libexec/mybox/preinit" $u

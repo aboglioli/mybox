@@ -43,6 +43,11 @@ default:
 build:
     podman build -t "{{mybox_image}}" "{{mybox_dir}}"
 
+# Build variants/<variant> on top of the base, as localhost/mybox-<variant>:local.
+build-variant variant:
+    podman build --build-arg BASE="{{mybox_image}}" \
+      -t "localhost/mybox-{{variant}}:local" "{{mybox_dir}}/variants/{{variant}}"
+
 # SYMLINKS into this checkout, so the installed units are always the
 # repo's: edit, then `just restart`. Install from the checkout you keep —
 # a worktree you later delete leaves dangling links, and switching its

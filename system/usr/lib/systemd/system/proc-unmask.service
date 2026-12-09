@@ -4,7 +4,7 @@
 # during its userns setup or `flatpak run` fails with
 # "bwrap: cannot open /proc/sys/user/max_user_namespaces: Read-only
 # file system". Remount /proc/sys rw and expose an unmasked procfs at
-# /run/proc-unmasked for bwrap's nested procfs mount.
+# /run/mybox/proc for bwrap's nested procfs mount.
 Description=Unmask procfs for bwrap (flatpak / podman nested sandbox)
 DefaultDependencies=no
 Before=local-fs.target sysinit.target
@@ -15,9 +15,9 @@ ConditionVirtualization=container
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/mount -o remount,rw /proc/sys
-ExecStart=/usr/bin/mkdir -p /run/proc-unmasked
-ExecStart=/usr/bin/mount -t proc proc /run/proc-unmasked
-ExecStop=-/usr/bin/umount /run/proc-unmasked
+ExecStart=/usr/bin/mkdir -p /run/mybox/proc
+ExecStart=/usr/bin/mount -t proc proc /run/mybox/proc
+ExecStop=-/usr/bin/umount /run/mybox/proc
 ExecStop=-/usr/bin/mount -o remount,ro /proc/sys
 
 [Install]

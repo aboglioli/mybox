@@ -136,6 +136,26 @@ fails with the reason in `journalctl --user -u mybox@<name>`.
 Publishing the read-only lowers is the one exception — it only powers
 `mybox diff`, so it warns and carries on.
 
+## Where things are mounted
+
+Three places, by what the thing is. Drop-ins you add should follow them.
+
+| What | Host | In the box |
+|---|---|---|
+| the box's state | `/srv/users/<uid>/<name>` | `/.mybox` (→ `/etc`, `/var`, `/opt`), `/home`, `/srv` |
+| shared from the host | see below | `/mnt/host/<thing>` |
+| the box's own runtime mounts | — | `/run/mybox/` |
+
+| Drop-in | Host | In the box |
+|---|---|---|
+| `10-gui` | `%t/mybox/gui` | `/mnt/host/gui` |
+| `50-agents` | `%t/ssh-agent.socket` | `/mnt/host/ssh/agent` |
+| `50-agents` | `%t/gnupg/S.gpg-agent.extra` | `/mnt/host/gpg/agent` |
+| `60-shared-folder` | `/mnt/shared` | `/mnt/host/shared` |
+
+`%t` is `/run/user/<uid>`. The agent sockets stay where systemd and gpg
+create them. Devices keep their `/dev` paths.
+
 ## Quick start
 
 A desktop box under your own account — its apps on your compositor, the
@@ -338,7 +358,7 @@ that alongside `~/.ssh/authorized_keys`. Local alternative — bind-mount
 a host file instead:
 
 ```
-Volume=/srv/users/%U/mybox/authorized_keys:/etc/ssh/authorized_keys.d/<user>:ro
+Volume=/srv/users/%U/%i/authorized_keys:/etc/ssh/authorized_keys.d/<user>:ro
 ```
 
 sshd listens on **port 2222**, published on the host by

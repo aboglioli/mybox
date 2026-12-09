@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Client-of-host GUI: 10-gui.conf binds the host's %t/mybox-gui directory
-# at /mnt/host — NOT under /run/user, which logind re-creates as a fresh
-# tmpfs at login and would shadow. The host's mybox-gui.service hard links
+# Client-of-host GUI: 10-gui.conf binds the host's %t/mybox/gui directory
+# at /mnt/host/gui — NOT under /run/user, which logind re-creates as a fresh
+# tmpfs at login and would shadow. The host's mybox-host.service hard links
 # the session's sockets into it while a desktop session runs, so they may
 # be absent now and appear later.
 #
@@ -17,24 +17,24 @@
 #
 # NEVER link a `bus`: /run/user/<uid>/bus is the box's OWN session bus;
 # a host bus over it would break nested rootless podman's cgroup manager.
-# Wired via mybox-host-sockets.service (ConditionPathIsDirectory=/mnt/host).
+# Wired via mybox-host-sockets.service (ConditionPathIsDirectory=/mnt/host/gui or gpg).
 set -eu
 
 run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 mkdir -p "$run"
 
-if [ -d /mnt/host ]; then
+if [ -d /mnt/host/gui ]; then
     for name in wayland-1 pipewire-0 pulse/native; do
         dir="$run/$(dirname -- "$name")"
         [ -L "$dir" ] && rm -f "$dir"
         [ -d "$dir" ] || mkdir -m 0700 "$dir"
-        ln -sfn "/mnt/host/$name" "$run/$name"
+        ln -sfn "/mnt/host/gui/$name" "$run/$name"
     done
 fi
 
-# 52-gpg-agent.conf: gpg looks for its agent here, so point that at the
+# 50-agents.conf: gpg looks for its agent here, so point that at the
 # host's restricted socket.
-if [ -d /mnt/host-agents/gpg ]; then
+if [ -d /mnt/host/gpg ]; then
     [ -d "$run/gnupg" ] || mkdir -m 0700 "$run/gnupg"
-    ln -sfn /mnt/host-agents/gpg/agent "$run/gnupg/S.gpg-agent"
+    ln -sfn /mnt/host/gpg/agent "$run/gnupg/S.gpg-agent"
 fi

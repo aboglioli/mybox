@@ -105,7 +105,7 @@ RUN sed -i -E 's/^(session[[:space:]]+)required([[:space:]]+pam_limits\.so)/\1op
 # pipewire.socket is DISABLED for the opposite reason. pipewire arrives
 # as a dependency and its package enables the socket globally, but the
 # usual mybox GUI (10-gui.conf) is a CLIENT of the host's pipewire: the
-# host sockets are bind-mounted at /mnt/host and linked into
+# host sockets are bind-mounted at /mnt/host/gui and linked into
 # XDG_RUNTIME_DIR, and a nested daemon racing to create its own
 # pipewire-0 there shadows them — silence, intermittently. A
 # box that runs its own compositor (a streaming server) enables it.

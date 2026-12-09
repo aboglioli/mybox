@@ -58,11 +58,11 @@ build-variant variant:
 # digits and inner dashes. Name drop-ins to override the default set:
 #   just install                               # box `mybox`, default set
 #   just install dev                           # box `dev`, default set
+#   just install mybox +50-agents              # default set plus one
 #   just install games 01-boot 20-gpu 30-nvidia
 #
-# With 10-gui it also installs and enables host/mybox-gui.service, and with
-# 51-ssh-agent or 52-gpg-agent host/mybox-agents.service: the host user units
-# that share the desktop session's sockets with every box.
+# With 10-gui or 50-agents it also installs and enables host/mybox-host.service,
+# which shares the desktop session with those boxes.
 #
 # Install the template + one box with its drop-ins, then daemon-reload.
 install name=mybox_name *dropins:
@@ -72,7 +72,11 @@ install name=mybox_name *dropins:
     [[ "$NAME" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] ||
       { echo "ERROR: '$NAME' is not a valid hostname (a-z, 0-9, inner dashes, ≤63)" >&2; exit 1; }
     SRC="{{mybox_dir}}"; QD="{{quadlet_dir}}"; DIR="$QD/mybox@$NAME.container.d"
-    LIST="{{dropins}}"; [[ -z "$LIST" ]] && LIST="{{mybox_dropins}}"
+    LIST="{{dropins}}"
+    # `+name` adds to the default set instead of replacing it.
+    if [[ -z "$LIST" ]]; then LIST="{{mybox_dropins}}"
+    elif [[ "$LIST" == +* ]]; then LIST="{{mybox_dropins}} ${LIST//+/}"
+    fi
     for d in $LIST; do
       [[ -f "$SRC/container/$d.conf" ]] || { echo "ERROR: no drop-in container/$d.conf" >&2; exit 1; }
     done
@@ -96,26 +100,7 @@ install name=mybox_name *dropins:
       [[ -f "$SRC/container/$b.conf" ]] || continue
       grep -qw -- "$b" <<<"$LIST" || { echo "    removing stale drop-in: $b"; rm -f "$f"; }
     done
-    # Drop-ins that need a host side: the unit that shares the session's
-    # sockets. One serves every box of this account, so it stays while any
-    # installed box still selects it.
-    host_unit() {
-      local unit=$1 pattern=$2; shift 2
-      if grep -qwE -- "$pattern" <<<"$LIST"; then
-        mkdir -p "{{host_unit_dir}}"
-        for f in "$unit.service" "$@"; do ln -sfn "$SRC/host/$f" "{{host_unit_dir}}/$f"; done
-        systemctl --user daemon-reload
-        systemctl --user enable "$unit.service"
-        if systemctl --user is-active -q graphical-session.target; then
-          systemctl --user restart "$unit.service"
-        fi
-      elif ! ls "$QD"/*.container.d/ 2>/dev/null | grep -qwE -- "$pattern"; then
-        systemctl --user disable --now "$unit.service" 2>/dev/null || true
-        for f in "$unit.service" "$@"; do rm -f "{{host_unit_dir}}/$f"; done
-      fi
-    }
-    host_unit mybox-gui '10-gui'
-    host_unit mybox-agents '51-ssh-agent|52-gpg-agent' mybox-agents-link.service mybox-agents-link.path
+    just --justfile "{{justfile()}}" _host-units
     systemctl --user daemon-reload
     echo ">>> installed mybox@$NAME (state: /srv/users/$(id -u)/$NAME)"
     echo "    drop-ins: $LIST"
@@ -142,10 +127,32 @@ sync:
         echo "removing deleted drop-in: ${f#"$QD"/}"; rm -f "$f"
       fi
     done
-    for f in "$SRC"/host/*; do
-      installed="{{host_unit_dir}}/$(basename "$f")"
-      if [[ -e "$installed" || -L "$installed" ]]; then ln -sfn "$f" "$installed"; fi
+    just --justfile "{{justfile()}}" _host-units
+
+# One set of host units serves every box of this account: present while any
+# installed box selects a drop-in that needs them.
+_host-units:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    SRC="{{mybox_dir}}"; HU="{{host_unit_dir}}"
+    for old in mybox-gui.service mybox-agents.service mybox-agents-link.service mybox-agents-link.path; do
+      [[ -L "$HU/$old" ]] || continue
+      systemctl --user disable --now "$old" 2>/dev/null || true
+      rm -f "$HU/$old"
     done
+    if compgen -G "{{quadlet_dir}}/*.container.d/10-gui.conf" >/dev/null ||
+       compgen -G "{{quadlet_dir}}/*.container.d/50-agents.conf" >/dev/null; then
+      mkdir -p "$HU"
+      for f in "$SRC"/host/*; do ln -sfn "$f" "$HU/$(basename "$f")"; done
+      systemctl --user daemon-reload
+      systemctl --user enable mybox-host.service
+      if systemctl --user is-active -q graphical-session.target; then
+        systemctl --user restart mybox-host.service
+      fi
+    elif [[ -L "$HU/mybox-host.service" ]]; then
+      systemctl --user disable --now mybox-host.service 2>/dev/null || true
+      rm -f "$HU"/mybox-host.service "$HU"/mybox-host-link.service "$HU"/mybox-host-link.path
+    fi
     systemctl --user daemon-reload
 
 # Start a box — systemd creates the container from the image.

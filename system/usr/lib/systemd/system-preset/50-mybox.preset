@@ -37,7 +37,7 @@ enable mybox-user-setup.service
 # globally at build time — see the Containerfile).
 enable podman.socket
 
-# Stops gpg inside from replacing the host agent's socket (52-gpg-agent).
+# Stops gpg inside from replacing the host agent's socket (50-agents).
 enable mybox-gpg-forward.service
 
 # First-boot flathub remote registration (marker-gated, runs once).

@@ -3,7 +3,7 @@
 
 [Unit]
 Description=Relink the agent sockets for mybox when they change
-PartOf=mybox-agents.service
+PartOf=mybox-host.service
 
 [Path]
 PathChanged=%t/gnupg/S.gpg-agent.extra

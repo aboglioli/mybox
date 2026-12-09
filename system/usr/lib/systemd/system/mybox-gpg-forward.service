@@ -1,6 +1,6 @@
 [Unit]
 Description=Keep gpg from starting its own agent while the host's is forwarded
-ConditionPathIsDirectory=/mnt/host-agents/gpg
+ConditionPathIsDirectory=/mnt/host/gpg
 Before=systemd-user-sessions.service
 
 [Service]

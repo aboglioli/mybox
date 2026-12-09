@@ -1,13 +1,13 @@
-# Symlink the host GUI/audio sockets (/mnt/host/*, see 10-gui.conf) into
+# Symlink the host GUI/audio sockets (/mnt/host/gui, see 10-gui.conf) into
 # XDG_RUNTIME_DIR so wayland/pulse/pipewire and flatpak --socket=* find
 # them at the standard paths. See the script for the rationale.
 #
 # Enabled for every session by `systemctl --global enable` at image
-# build time. A clean no-op on a box without 10-gui.conf or 52-gpg-agent.conf.
+# build time. A clean no-op on a box without 10-gui.conf or 50-agents.conf.
 [Unit]
 Description=Link host sockets into XDG_RUNTIME_DIR
-ConditionPathIsDirectory=|/mnt/host
-ConditionPathIsDirectory=|/mnt/host-agents/gpg
+ConditionPathIsDirectory=|/mnt/host/gui
+ConditionPathIsDirectory=|/mnt/host/gpg
 
 [Service]
 Type=oneshot

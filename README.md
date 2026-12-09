@@ -26,7 +26,7 @@ mybox/
 ├── container.env.example        # MYBOX_* runtime config template
 ├── variants/                    # images built FROM the base
 ├── container/                   # quadlet drop-ins (see container/README.md)
-├── host/mybox-gui.service       # HOST user unit: shares the session's sockets
+├── host/mybox-host*             # HOST user units: share the session's sockets
 └── system/                      # image config tree (Containerfile COPY)
     ├── etc/                     # → /etc (snapshotted to /usr/share/factory/etc)
     └── usr/                     # → /usr (immutable at runtime)
@@ -178,7 +178,7 @@ myenv storage convention. On myosi both exist already.
 | Recipe | What it does |
 |---|---|
 | `just build` | local build tagged over the published reference, into your rootless store |
-| `just install [name] [drop-ins…]` | **symlink** the template + the box's chosen drop-ins into `~/.config/containers/systemd`, `daemon-reload`. Declarative: removes previously-installed drop-ins not in the set. With `10-gui` it also links and enables `host/mybox-gui.service` |
+| `just install [name] [drop-ins…]` | **symlink** the template + the box's chosen drop-ins into `~/.config/containers/systemd`, `daemon-reload`. Declarative: removes previously-installed drop-ins not in the set. With `10-gui` or `50-agents` it also enables `host/mybox-host.service`. `+name` adds to the default set |
 | `just start` / `stop [name]` | start/stop the box — stop removes the container; the state survives |
 | `just sync` | repoint every installed link at this checkout (and turn copies from older installs into links), then `daemon-reload` |
 | `just restart [name]` | `sync`, then recreate against the current image + drop-ins |
@@ -247,7 +247,7 @@ install:
 | `mybox@.container` | `~/.config/containers/systemd/mybox@.container` |
 | *(per box)* a symlink to it | `~/.config/containers/systemd/mybox@<name>.container` |
 | `container/<drop-in>.conf` | `~/.config/containers/systemd/mybox@<name>.container.d/` |
-| `host/mybox-gui.service` *(with `10-gui`)* | `~/.config/systemd/user/`, enabled |
+| `host/mybox-host*` *(with `10-gui` or `50-agents`)* | `~/.config/systemd/user/`, `mybox-host.service` enabled |
 
 ```bash
 Q=~/.config/containers/systemd
@@ -257,9 +257,9 @@ ln -s mybox@.container $Q/mybox@mybox.container
 for d in 01-boot 10-gui 20-gpu 30-nvidia 85-publish-ssh; do
   ln -s "$PWD/container/$d.conf" $Q/mybox@mybox.container.d/
 done
-ln -s "$PWD/host/mybox-gui.service" ~/.config/systemd/user/
+ln -s "$PWD"/host/mybox-host* ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now mybox-gui.service
+systemctl --user enable --now mybox-host.service
 systemctl --user start mybox@mybox
 ```
 
@@ -289,11 +289,11 @@ The GUI is not a start mode but something that comes and goes **inside
 a running box**:
 
 ```
-box up        /mnt/host bound, empty: headless, sockets inside dangle
-login         host mybox-gui.service hard links wayland/pipewire/pulse
-              into %t/mybox-gui -> they appear at /mnt/host
+box up        /mnt/host/gui bound, empty: headless, sockets inside dangle
+login         host mybox-host.service hard links wayland/pipewire/pulse
+              into %t/mybox/gui -> they appear at /mnt/host/gui
               -> mybox-xwayland.path starts Xwayland, apps can draw
-logout        mybox-gui.service removes the links; the box keeps running
+logout        mybox-host.service removes the links; the box keeps running
 compositor    the target stops and starts again, the links are renewed,
 restart       new clients reach the new compositor
 ```
@@ -388,28 +388,32 @@ container's own layer, which is gone at the next restart.
 
 ## SSH and GPG keys
 
-| Option | The box can copy the key | The box can use it |
-|---|---|---|
-| its own key (`ssh-keygen` inside, persists in `/home`) | that key only | that key only |
-| `51-ssh-agent`, `52-gpg-agent` | no | while your desktop session runs |
-| `50-ssh-keys`: host `~/.ssh` mounted read-only | yes | yes |
+```bash
+just install mybox +50-agents && just restart    # on the host
+ssh-add                                          # on the host, once per login
+```
 
-Leave all of them out of boxes that run untrusted code.
+Private keys stay on the host: inside the box, `ssh`, `git` and `gpg` ask
+the host's agents to sign. Commit signing needs only your usual git config.
+`ssh-add` needs `SSH_AUTH_SOCK`; with the stock user unit that is
+`$XDG_RUNTIME_DIR/ssh-agent.socket`.
 
-**Agent forwarding** works like the GUI sockets. `host/mybox-agents.service`
-hard links the ssh-agent socket and gpg-agent's restricted *extra* socket
-into `%t/mybox-agents/{ssh,gpg}`, a `.path` unit relinks them when an agent
-restarts, and logging out removes them. Each drop-in mounts one directory
-read-only at `/mnt/host-agents/`.
+A box that should not use your keys leaves the drop-in out and generates its
+own with `ssh-keygen`, which persists in its `/home`.
 
-Inside, shells set `SSH_AUTH_SOCK` unless something else already did. For
-gpg the runtime agent socket links to the host's, the box's own agent is
-switched off and your public keys are imported. Commit signing then needs
-only your usual git config.
+While your session shares them, code in the box can use the ssh keys, and
+gpg while the passphrase is cached. `ssh-add -c` confirms each ssh use; a
+hardware key requiring touch protects both.
 
-While a passphrase is cached, code in the box can sign without asking.
-`ssh-add -c` confirms each ssh use; a hardware key requiring touch protects
-both.
+**How it works.** One host directory, `%t/mybox/{gui,ssh,gpg}`, mirrored at
+`/mnt/host/` inside. `mybox-host.service` hard links the sockets into it for
+the length of the desktop session, and each box mounts only what it selects.
+gpg gets the agent's restricted *extra* socket; the box's own agent is
+switched off and your public keys are imported.
+
+**Headless hosts** have no desktop session to start it:
+`systemctl --user add-wants default.target mybox-host.service`. A gpg
+passphrase cannot be asked for there, so cache it on the host first.
 
 ## Homebrew
 

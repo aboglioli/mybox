@@ -490,10 +490,23 @@ headless`, for streaming). One that takes over the screen from a TTY is
 gone with the rootful layout: rootless cannot become DRM master or open
 virtual terminals.
 
-**Hybrid laptops** render on the GPU the compositor uses, like any
-desktop app; offload to NVIDIA per app with
-`__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia` (Vulkan
-apps and DXVK pick the discrete GPU themselves).
+**Intel, AMD and nouveau** need no drop-in beyond `20-gpu`: their
+drivers talk to a stable kernel interface, so the image ships their
+userland (mesa, the Vulkan drivers, VA-API) and it works with any recent
+host kernel. Only NVIDIA's proprietary driver has to come from the host.
+
+**Choosing a GPU.** Apps render on the GPU the compositor uses, like any
+desktop app — on a laptop usually the integrated one. Send a single app to
+the other GPU:
+
+| Setup | Other GPU |
+|---|---|
+| integrated + NVIDIA | `prime-run <app>` |
+| integrated + AMD, or two Mesa GPUs | `DRI_PRIME=1 <app>` |
+
+Proton, DXVK and most Vulkan games pick the discrete GPU on their own; in
+Steam, `prime-run %command%` forces it. `vulkaninfo --summary`,
+`glxinfo -B` and `vainfo` show what an app would get.
 
 ## Games
 

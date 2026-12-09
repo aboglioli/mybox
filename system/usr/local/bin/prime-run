@@ -1,0 +1,8 @@
+#!/bin/sh
+# Run one program on the NVIDIA GPU of a hybrid machine (PRIME render
+# offload). Arch's nvidia-prime does the same but depends on nvidia-utils,
+# NVIDIA's whole userland, which CDI injects from the host instead.
+export __NV_PRIME_RENDER_OFFLOAD=1
+export __VK_LAYER_NV_optimus=NVIDIA_only
+export __GLX_VENDOR_LIBRARY_NAME=nvidia
+exec "$@"

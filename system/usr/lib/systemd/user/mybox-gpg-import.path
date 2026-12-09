@@ -1,9 +1,0 @@
-[Unit]
-Description=Import the host's public keys when a desktop session shares them
-ConditionPathIsDirectory=/mnt/host/gpg
-
-[Path]
-PathChanged=/mnt/host/gpg/pubkeys.asc
-
-[Install]
-WantedBy=default.target

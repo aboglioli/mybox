@@ -61,8 +61,8 @@ build-variant variant:
 #   just install mybox +50-agents              # default set plus one
 #   just install games 01-boot 20-gpu 30-nvidia
 #
-# With 10-gui or 50-agents it also installs and enables host/mybox-host.service,
-# which shares the desktop session with those boxes.
+# With 10-gui it also installs and enables host/mybox-gui.service, the host
+# user unit that shares the desktop session's GUI sockets with those boxes.
 #
 # Install the template + one box with its drop-ins, then daemon-reload.
 install name=mybox_name *dropins:
@@ -129,29 +129,29 @@ sync:
     done
     just --justfile "{{justfile()}}" _host-units
 
-# One set of host units serves every box of this account: present while any
-# installed box selects a drop-in that needs them.
+# One host unit shares the GUI with every box of this account: present while
+# any installed box selects 10-gui.
 _host-units:
     #!/usr/bin/env bash
     set -euo pipefail
-    SRC="{{mybox_dir}}"; HU="{{host_unit_dir}}"
-    for old in mybox-gui.service mybox-agents.service mybox-agents-link.service mybox-agents-link.path; do
+    HU="{{host_unit_dir}}"
+    for old in mybox-host.service mybox-host-link.service mybox-host-link.path \
+               mybox-agents.service mybox-agents-link.service mybox-agents-link.path; do
       [[ -L "$HU/$old" ]] || continue
       systemctl --user disable --now "$old" 2>/dev/null || true
       rm -f "$HU/$old"
     done
-    if compgen -G "{{quadlet_dir}}/*.container.d/10-gui.conf" >/dev/null ||
-       compgen -G "{{quadlet_dir}}/*.container.d/50-agents.conf" >/dev/null; then
+    if compgen -G "{{quadlet_dir}}/*.container.d/10-gui.conf" >/dev/null; then
       mkdir -p "$HU"
-      for f in "$SRC"/host/*; do ln -sfn "$f" "$HU/$(basename "$f")"; done
+      ln -sfn "{{mybox_dir}}/host/mybox-gui.service" "$HU/mybox-gui.service"
       systemctl --user daemon-reload
-      systemctl --user enable mybox-host.service
+      systemctl --user enable mybox-gui.service
       if systemctl --user is-active -q graphical-session.target; then
-        systemctl --user restart mybox-host.service
+        systemctl --user restart mybox-gui.service
       fi
-    elif [[ -L "$HU/mybox-host.service" ]]; then
-      systemctl --user disable --now mybox-host.service 2>/dev/null || true
-      rm -f "$HU"/mybox-host.service "$HU"/mybox-host-link.service "$HU"/mybox-host-link.path
+    elif [[ -L "$HU/mybox-gui.service" ]]; then
+      systemctl --user disable --now mybox-gui.service 2>/dev/null || true
+      rm -f "$HU/mybox-gui.service"
     fi
     systemctl --user daemon-reload
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Client-of-host GUI: 10-gui.conf binds the host's %t/mybox/gui directory
 # at /mnt/host/gui — NOT under /run/user, which logind re-creates as a fresh
-# tmpfs at login and would shadow. The host's mybox-host.service hard links
+# tmpfs at login and would shadow. The host's mybox-gui.service hard links
 # the session's sockets into it while a desktop session runs, so they may
 # be absent now and appear later.
 #

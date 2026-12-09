@@ -27,11 +27,11 @@ mybox_name := env_var_or_default("MYBOX_NAME", "mybox")
 # mybox-user-setup.service from MYBOX_* env).
 mybox_username := env_var_or_default("MYBOX_USERNAME", "user")
 
-# Default drop-in set for `just install`: a desktop box with the GPU, up
-# and down with your graphical session. 01-boot replaces 10-gui for a box
-# without a desktop.
+# Default drop-in set for `just install`: a box with the GPU, up with your
+# user manager. Add 10-gui for a desktop box, which then runs only with your
+# graphical session.
 # Persistence is NOT here — it is part of mybox@.container itself.
-mybox_dropins := env_var_or_default("MYBOX_DROPINS", "05-user 10-gui 20-gpu 30-nvidia 85-publish-ssh")
+mybox_dropins := env_var_or_default("MYBOX_DROPINS", "01-boot 05-user 20-gpu 30-nvidia 85-publish-ssh")
 
 config_dir := env_var_or_default("XDG_CONFIG_HOME", env_var("HOME") / ".config")
 quadlet_dir := config_dir / "containers/systemd"
@@ -58,7 +58,7 @@ build-variant variant:
 # digits and inner dashes. Name drop-ins to override the default set:
 #   just install                               # box `mybox`, default set
 #   just install dev                           # box `dev`, default set
-#   just install mybox +50-ssh-keys             # default set plus one
+#   just install mybox +10-gui +50-ssh-keys     # default set plus two
 #   just install games 01-boot 20-gpu 30-nvidia
 #
 # Install the template + one box with its drop-ins, then daemon-reload.
@@ -73,9 +73,6 @@ install name=mybox_name *dropins:
     # `+name` adds to the default set instead of replacing it.
     if [[ -z "$LIST" ]]; then LIST="{{mybox_dropins}}"
     elif [[ "$LIST" == +* ]]; then LIST="{{mybox_dropins}} ${LIST//+/}"
-    fi
-    if grep -qw -- 01-boot <<<"$LIST" && grep -qw -- 10-gui <<<"$LIST"; then
-      echo "ERROR: 01-boot and 10-gui conflict: a box starts either at boot or with the graphical session" >&2; exit 1
     fi
     for d in $LIST; do
       [[ -f "$SRC/container/$d.conf" ]] || { echo "ERROR: no drop-in container/$d.conf" >&2; exit 1; }

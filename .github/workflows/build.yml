@@ -144,7 +144,7 @@ jobs:
 
               grep -q "^WantedBy=default.target" /tmp/full
               grep -q "^WantedBy=graphical-session.target" /tmp/full
-              grep -q "^Requisite=graphical-session.target" /tmp/full
+              grep -q "^ConditionPathExists=%t/wayland-1" /tmp/full
               grep -q -- "-v %t/wayland-1:/mnt/host/gui/wayland-1 " /tmp/full
               grep -q -- "-v %h/.ssh:/mnt/host/ssh:ro " /tmp/full
               grep -q -- "--device nvidia.com/gpu=all" /tmp/full

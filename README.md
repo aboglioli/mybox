@@ -156,15 +156,16 @@ is installed on the host besides the quadlet links.
 
 ## Quick start
 
-A desktop box under your own account — its apps on your compositor, the
-GPU through CDI. It runs while your graphical session does:
+A box under your own account with the GPU through CDI. For a desktop box,
+add `+10-gui`: its apps then draw on your compositor and it runs while your
+graphical session does:
 
 ```bash
 just install        # box `mybox`: link template + default drop-ins, daemon-reload
 just build          # OPTIONAL: local build over the published reference,
                     # into YOUR rootless store; skip it and the quadlet
                     # pulls ghcr.io/aboglioli/mybox instead
-just start          # or log in to your desktop: 10-gui starts it with the session
+just start          # or log in again: 01-boot starts it with your user manager
 just status
 just login          # full PAM session as the runtime user
 ```
@@ -174,7 +175,7 @@ drop-ins:
 
 ```bash
 just install dev                                     # default drop-ins
-just install games 01-boot 20-gpu 30-nvidia    # no desktop: starts at boot
+just install games 01-boot 20-gpu 30-nvidia    # explicit set, no desktop
 just start games && just enter games
 ```
 
@@ -183,7 +184,7 @@ out of the others, and give one its own port with a local drop-in. A
 name that is not in `container/` is never touched by `just install`:
 
 ```bash
-just install dev 05-user 10-gui 20-gpu 30-nvidia
+just install dev 01-boot 05-user 10-gui 20-gpu 30-nvidia
 printf '[Container]\nPublishPort=2223:2222\n' \
   > ~/.config/containers/systemd/mybox@dev.container.d/86-ssh-port.conf
 ```
@@ -196,7 +197,7 @@ myenv storage convention. On myosi both exist already.
 | Recipe | What it does |
 |---|---|
 | `just build` | local build tagged over the published reference, into your rootless store |
-| `just install [name] [drop-ins…]` | **symlink** the template + the box's chosen drop-ins into `~/.config/containers/systemd`, `daemon-reload`. Declarative: removes previously-installed drop-ins not in the set. `+name` adds to the default set; `01-boot` and `10-gui` conflict |
+| `just install [name] [drop-ins…]` | **symlink** the template + the box's chosen drop-ins into `~/.config/containers/systemd`, `daemon-reload`. Declarative: removes previously-installed drop-ins not in the set. `+name` adds to the default set |
 | `just start` / `stop [name]` | start/stop the box — stop removes the container; the state survives |
 | `just sync` | repoint every installed link at this checkout (and turn copies from older installs into links), then `daemon-reload` |
 | `just restart [name]` | `sync`, then recreate against the current image + drop-ins |
@@ -271,7 +272,7 @@ Q=~/.config/containers/systemd
 mkdir -p $Q/mybox@mybox.container.d
 ln -s "$PWD/mybox@.container" $Q/
 ln -s mybox@.container $Q/mybox@mybox.container
-for d in 10-gui 20-gpu 30-nvidia 85-publish-ssh; do
+for d in 01-boot 10-gui 20-gpu 30-nvidia 85-publish-ssh; do
   ln -s "$PWD/container/$d.conf" $Q/mybox@mybox.container.d/
 done
 systemctl --user daemon-reload
@@ -296,22 +297,22 @@ systemctl --user cat mybox@mybox.service
 
 ## Start model
 
-A box starts one of two ways, chosen by a drop-in. They exclude each other.
+`01-boot` starts the box with its owner's user manager: at login, or at
+boot with linger. It is in the default set, and it is what the isolated
+account uses. With neither drop-in, only `just start` starts it.
 
-| Drop-in | The box runs |
-|---|---|
-| `01-boot` | with its owner's user manager: at login, or at boot with linger. For boxes with no desktop and for the isolated account |
-| `10-gui` | with the graphical session: it starts when the compositor does, stops when it ends, and restarts with it |
-
-With neither, only `just start` starts it. `10-gui` also refuses a manual
-start while there is no session.
+Add `10-gui` and the box instead runs with the graphical session: at boot
+the start is skipped, because there is no wayland socket yet, and the
+session starts it. It stops when the session ends and restarts with the
+compositor. `just start` with no session does nothing and reports success.
+For a box with no desktop, leave `10-gui` out.
 
 The box depends on the session because a bound socket is pinned to the
 inode it had at container start, and the compositor creates a new wayland
 socket every time it starts. Tying the box's life to the session makes the
 mounted sockets always the live ones, with no host service to relink them.
 The cost is that anything running in a `10-gui` box ends with the session,
-so use `01-boot` for a box that must outlive it.
+so leave `10-gui` out of a box that must outlive it.
 
 ## Runtime user
 

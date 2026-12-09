@@ -19,9 +19,9 @@ A throwaway box is just another name, `just install test` →
 
 | File | Adds |
 |---|---|
-| `01-boot.conf` | start with the owning user manager (`default.target`): at login, at boot with linger, and for the isolated account. Excludes `10-gui` |
+| `01-boot.conf` | start with the owning user manager (`default.target`): at login, at boot with linger, and for the isolated account |
 | `05-user.conf` | template for pinning `MYBOX_USER`/`UID`/`GID`/`SHELL`/`AUTHORIZED_KEYS` in the repo — all commented, since per-box identity belongs in `/srv/users/<uid>/<name>/container.env` |
-| `10-gui.conf` | mounts the session's wayland / pipewire / pulse sockets at `/mnt/host/gui` and ties the box to the graphical session: it starts, stops and restarts with it. Only under the desktop account itself. Excludes `01-boot` |
+| `10-gui.conf` | mounts the session's wayland / pipewire / pulse sockets at `/mnt/host/gui` and ties the box to the graphical session: it starts, stops and restarts with it. Next to `01-boot` it makes the box wait for the session. Only under the desktop account itself |
 | `20-gpu.conf` | `/dev/dri`, `/dev/snd`, `/dev/input` — what the owning account may open, not keyboards |
 | `30-nvidia.conf` | `AddDevice=nvidia.com/gpu=all` via CDI — device nodes and host userland, nothing installed inside |
 | `40-virt.conf` | `/dev/kvm`, `/dev/vhost-net` and the virt variant image (`just build-variant virt`) |

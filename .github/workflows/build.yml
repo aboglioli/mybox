@@ -74,6 +74,13 @@ jobs:
             test -L /usr/share/factory/etc/systemd/system/multi-user.target.wants/mybox-homebrew.service
             test -x /usr/libexec/mybox/homebrew-setup
 
+            # /usr is read-only at run time, so everything a user compiles
+            # or runs with must already be in the image: the toolchain,
+            # mise, and the pinned archive snapshot variants install from.
+            command -v gcc g++ make pkgconf mise >/dev/null
+            echo "int main(void){return 0;}" | gcc -x c -o /tmp/probe -
+            grep -q archive.archlinux.org /etc/pacman.d/mirrorlist
+
             # sysusers ran at build time, so declared accounts exist in
             # the /etc that every box overlays.
             getent passwd qemu >/dev/null
@@ -85,6 +92,13 @@ jobs:
               /usr/lib/systemd/system/flatpak-setup.service \
               /usr/lib/systemd/system/proc-unmask.service
           '
+
+      - name: Build the virt variant
+        # Variants are how packages get added now, so the documented
+        # pattern has to keep working: FROM the base, install, enable.
+        run: |
+          podman build --build-arg BASE="$IMAGE:latest" \
+            -t localhost/mybox-virt:ci variants/virt
 
       - name: Validate the quadlet
         # mybox@.container carries the mandatory state binds, so a syntax

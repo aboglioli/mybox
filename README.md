@@ -506,7 +506,9 @@ the other GPU:
 
 Proton, DXVK and most Vulkan games pick the discrete GPU on their own; in
 Steam, `prime-run %command%` forces it. `vulkaninfo --summary`,
-`glxinfo -B` and `vainfo` show what an app would get.
+`glxinfo -B` and `vainfo` show what an app would get, `vkcube` and
+`glxgears` render a test window, and `nvtop` shows which processes use
+each GPU.
 
 ## Games
 

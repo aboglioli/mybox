@@ -80,10 +80,10 @@ jobs:
             done
             test -e /usr/lib/dri/iHD_drv_video.so
             test -e /usr/lib/dri/radeonsi_drv_video.so
-            command -v prime-run vulkaninfo glxinfo vainfo >/dev/null
+            command -v prime-run vulkaninfo vkcube glxinfo glxgears vainfo nvtop >/dev/null
 
-            # NVIDIA's userland comes from the host through CDI, matched to
-            # its kernel module. A copy in the image would be the wrong
+            # The NVIDIA userland comes from the host through CDI, matched
+            # to its kernel module. A copy in the image would be the wrong
             # version on every host.
             ! pacman -Q nvidia-utils 2>/dev/null
             test -L /usr/share/factory/etc/systemd/system/multi-user.target.wants/mybox-user-setup.service

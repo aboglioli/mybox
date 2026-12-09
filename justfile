@@ -123,6 +123,7 @@ sync:
         echo "removing deleted drop-in: ${f#"$QD"/}"; rm -f "$f"
       fi
     done
+    systemctl --user daemon-reload
 
 # Start a box — systemd creates the container from the image.
 start name=mybox_name:

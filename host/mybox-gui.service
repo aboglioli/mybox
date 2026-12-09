@@ -9,8 +9,8 @@
 # box start and would pin the inodes of a compositor that has since died.
 #
 # Only these three. The rest of the runtime dir — the session bus, the
-# gpg and ssh agents, podman.sock — would each let box code act as you
-# outside the box. Agents are a separate opt-in, container/50-agents.conf.
+# gpg-agent, ssh-agent, podman.sock — would each let box code act as you
+# outside the box. ssh and gpg are a separate opt-in, container/50-ssh-gpg.conf.
 #
 # The wayland socket is renamed to wayland-1 whatever the compositor
 # calls it (niri/sway wayland-1, GNOME/KDE wayland-0), so the box side

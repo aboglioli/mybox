@@ -32,9 +32,9 @@ if [ -d /mnt/host/gui ]; then
     done
 fi
 
-# 50-agents.conf: gpg looks for its agent here, so point that at the
+# 50-ssh-gpg.conf: gpg looks for its agent here, so point that at the
 # host's restricted socket.
 if [ -d /mnt/host/gpg ]; then
     [ -d "$run/gnupg" ] || mkdir -m 0700 "$run/gnupg"
-    ln -sfn /mnt/host/gpg/agent "$run/gnupg/S.gpg-agent"
+    ln -sfn /mnt/host/gpg/gpg-agent.socket "$run/gnupg/S.gpg-agent"
 fi

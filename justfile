@@ -58,7 +58,7 @@ build-variant variant:
 # digits and inner dashes. Name drop-ins to override the default set:
 #   just install                               # box `mybox`, default set
 #   just install dev                           # box `dev`, default set
-#   just install mybox +50-agents              # default set plus one
+#   just install mybox +50-ssh-gpg              # default set plus one
 #   just install games 01-boot 20-gpu 30-nvidia
 #
 # With 10-gui it also installs and enables host/mybox-gui.service, the host
@@ -135,12 +135,6 @@ _host-units:
     #!/usr/bin/env bash
     set -euo pipefail
     HU="{{host_unit_dir}}"
-    for old in mybox-host.service mybox-host-link.service mybox-host-link.path \
-               mybox-agents.service mybox-agents-link.service mybox-agents-link.path; do
-      [[ -L "$HU/$old" ]] || continue
-      systemctl --user disable --now "$old" 2>/dev/null || true
-      rm -f "$HU/$old"
-    done
     if compgen -G "{{quadlet_dir}}/*.container.d/10-gui.conf" >/dev/null; then
       mkdir -p "$HU"
       ln -sfn "{{mybox_dir}}/host/mybox-gui.service" "$HU/mybox-gui.service"

@@ -3,7 +3,7 @@
 # them at the standard paths. See the script for the rationale.
 #
 # Enabled for every session by `systemctl --global enable` at image
-# build time. A clean no-op on a box without 10-gui.conf or 50-agents.conf.
+# build time. A clean no-op on a box without 10-gui.conf or 50-ssh-gpg.conf.
 [Unit]
 Description=Link host sockets into XDG_RUNTIME_DIR
 ConditionPathIsDirectory=|/mnt/host/gui

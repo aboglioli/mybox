@@ -149,12 +149,12 @@ Three places, by what the thing is. Drop-ins you add should follow them.
 | Drop-in | Host | In the box |
 |---|---|---|
 | `10-gui` | `%t/mybox/gui` | `/mnt/host/gui` |
-| `50-agents` | `%t/ssh-agent.socket` | `/mnt/host/ssh/agent` |
-| `50-agents` | `%t/gnupg/S.gpg-agent.extra` | `/mnt/host/gpg/agent` |
+| `50-ssh-gpg` | `%t/ssh-agent.socket` | `/mnt/host/ssh/ssh-agent.socket` |
+| `50-ssh-gpg` | `%t/gnupg/S.gpg-agent.extra` | `/mnt/host/gpg/gpg-agent.socket` |
 | `60-shared-folder` | `/mnt/shared` | `/mnt/host/shared` |
 
-`%t` is `/run/user/<uid>`. The agent sockets stay where systemd and gpg
-create them. Devices keep their `/dev` paths.
+`%t` is `/run/user/<uid>`. The ssh-agent and gpg-agent sockets stay
+where systemd and gpg create them. Devices keep their `/dev` paths.
 
 ## Quick start
 
@@ -409,19 +409,19 @@ container's own layer, which is gone at the next restart.
 ## SSH and GPG keys
 
 ```bash
-just install mybox +50-agents && just restart      # on the host
+just install mybox +50-ssh-gpg && just restart      # on the host
 export SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/ssh-agent.socket && ssh-add
 gpg --export -a <you> |                            # once per box
   podman exec -i mybox runuser -l user -s /bin/sh -c 'gpg --import'
 ```
 
 Private keys stay on the host: inside the box, `ssh`, `git` and `gpg` ask
-the host's agents to sign. Commit signing needs only your usual git config.
+the host's ssh-agent and gpg-agent to sign. Commit signing needs only your usual git config.
 The public key persists in the box's `/home`.
 
 The drop-in mounts the sockets of `ssh-agent.socket` and
 `gpg-agent-extra.socket`, gpg's restricted socket for forwarding. Another ssh
-agent needs its own path in a local drop-in. The box's own gpg-agent is
+agent program needs its own path in a local drop-in. The box's own gpg-agent is
 switched off while this is mounted.
 
 A box that should not use your keys leaves the drop-in out and generates its

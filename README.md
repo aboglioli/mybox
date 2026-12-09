@@ -609,11 +609,6 @@ The image still snapshots `/usr/share/factory/{etc,var}`: systemd's own
 `tmpfiles.d` copies from it, and it stays a useful reference to diff a
 box against. Nothing seeds from it any more.
 
-**A box that had a writable `/usr`** keeps its old `usr/diff` directory,
-which is now ignored (the pre-init warns). List it before updating
-(`mybox list usr` on the old image), move what you need into a variant,
-then delete it.
-
 ## Enabling units: plain `enable`, no target drop-ins
 
 mybox has no sysexts and no late-merged `/usr`, so units are enabled

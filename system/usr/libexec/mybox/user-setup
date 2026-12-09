@@ -20,10 +20,9 @@
 # Fully non-interactive: no passwd prompts (empty password — auth is
 # ssh keys or podman exec), no useradd interaction.
 #
-# Creation is one-shot, group binding is EVERY boot: packages installed
-# into the /usr overlay after the fact (libvirt, docker, wireshark…)
-# create their groups late, and the account that already exists would
-# otherwise never join them.
+# Creation is one-shot, group binding is EVERY boot: a box that moves to an
+# image with more packages gains their groups, and the account that already
+# exists would otherwise never join them.
 set -euo pipefail
 
 # systemd PID 1 does NOT propagate its inherited (podman-provided)
@@ -103,8 +102,7 @@ if [ -n "${MYBOX_AUTHORIZED_KEYS:-}" ]; then
 fi
 
 # Groups the base image owns but Arch's packages may not have created
-# (audio is dynamic, libvirt ships with libvirt-daemon — installed into
-# the overlay later, if at all).
+# (audio is dynamic, libvirt ships with libvirt-daemon, in a variant image).
 for g in libvirt audio; do
     getent group "$g" >/dev/null 2>&1 || groupadd -r "$g"
 done
@@ -124,8 +122,7 @@ for cfg in "$GROUP_DROPIN_DIR"/*.conf; do
 done
 
 for g in "${!wanted[@]}"; do
-    # Absent means the declaring package isn't installed yet; the next
-    # boot retries.
+    # Absent means this image doesn't carry the declaring package.
     getent group "$g" >/dev/null 2>&1 || continue
     # Pure-bash membership test — an `id -nG | grep -q` pipeline can
     # SIGPIPE its producer under pipefail.

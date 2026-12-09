@@ -1,0 +1,10 @@
+ARG BASE=ghcr.io/aboglioli/mybox:latest
+FROM ${BASE}
+
+RUN pacman -Sy --noconfirm --needed \
+        libvirt qemu-base qemu-system-x86 virt-manager \
+        edk2-ovmf swtpm dnsmasq dmidecode iptables-nft && \
+    pacman -Scc --noconfirm && \
+    systemctl enable virtqemud.socket virtnetworkd.socket \
+        virtstoraged.socket virtnodedevd.socket && \
+    systemd-sysusers

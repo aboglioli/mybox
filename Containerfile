@@ -5,14 +5,20 @@
 # image serves any box; mybox-user-setup.service creates the user at
 # boot from MYBOX_* env (see container/05-user.conf).
 #
-# The image's /etc and /var are the LOWER layers of the overlays that
-# /usr/libexec/mybox/preinit assembles at boot, so they are the live
+# /usr is read-only at runtime; more system packages mean an image built
+# FROM this one (variants/). The image's /etc is the LOWER layer of the
+# overlay /usr/libexec/mybox/preinit assembles at boot, so it is the live
 # content of every box rather than a template to copy — nothing seeds
 # anything. /usr/share/factory/{etc,var} is still snapshotted because
 # systemd's own tmpfiles.d copies from it, and it stays a useful
 # reference to diff a box against.
 
-FROM docker.io/archlinux:base
+# The base tag and the package snapshot share one date, so a rebuild resolves
+# the same packages. The mirrorlist stays in the image: a variant built FROM
+# it installs from the same snapshot and never partially upgrades. Bump both
+# together.
+FROM docker.io/library/archlinux:base-20261206.0.635019
+ARG ARCH_SNAPSHOT=2026/12/06
 
 # systemd is already in archlinux:base; --needed makes it a no-op.
 # Groups: service stack / shell+scm / modern cli / nested podman /
@@ -29,8 +35,10 @@ FROM docker.io/archlinux:base
 # without a persistent /var bind the nested graphroot sits on the
 # container's own overlay rootfs, and the kernel refuses native
 # overlay-on-overlay.
-RUN pacman-key --init && \
-    pacman -Syu --noconfirm --needed && \
+RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/\$arch" \
+        > /etc/pacman.d/mirrorlist && \
+    pacman-key --init && \
+    pacman -Syyuu --noconfirm && \
     pacman -S  --noconfirm --needed \
         systemd polkit dbus-broker openssh sudo \
         fish git just curl \
@@ -41,23 +49,16 @@ RUN pacman-key --init && \
         netavark aardvark-dns \
         flatpak xdg-utils xorg-xwayland xwayland-satellite \
         libglvnd vulkan-icd-loader mesa \
-        age atuin dust lazygit zellij diffnav && \
+        age atuin dust lazygit zellij diffnav \
+        base-devel mise && \
     pacman -Scc --noconfirm && \
     rm -rf /var/cache/pacman/pkg/* /var/log/* /tmp/* \
            /usr/share/doc /usr/share/info && \
     find /usr/share/locale -mindepth 1 -maxdepth 1 -type d \
-         ! -name 'en*' -exec rm -rf {} + && \
-    rm -rf /usr/include /usr/lib/pkgconfig /usr/share/pkgconfig /usr/lib/cmake && \
-    find /usr -name '*.a' -type f -delete
+         ! -name 'en*' -exec rm -rf {} +
 
-# Build-time-only payload, dropped above: headers, static archives and
-# pkg-config/cmake metadata are ~130 MB of a ~1.4 GB image and the image
-# ships no compiler, so nothing here can consume them.
-#
-# The trade: if you later install a compiler INSIDE, headers for packages
-# that are already installed are gone. `pacman -S <pkg>` reinstalls them.
-# Kept on purpose: /usr/share/i18n (locale-gen needs it to add a locale
-# later), terminfo and zoneinfo (both runtime data).
+# Headers, static archives and pkg-config metadata stay: /usr is read-only
+# at runtime, so anything a compile needs has to be in the image.
 
 # Overlay our config AFTER pacman so nothing clobbers the drop-ins.
 COPY system/etc /etc
@@ -160,14 +161,9 @@ RUN mkdir -p /var/roothome && \
     chmod 0700 /var/roothome && \
     rm -rf /root && ln -s var/roothome /root
 
-# Pacman db lives in /usr (SteamOS-style): the db that describes the
-# image's packages travels WITH the image, and runtime installs write
-# both files and db entries into the same /usr overlay upperdir — the
-# two can never desync across a rebase (a persistent /var db goes stale
-# the moment a new image swaps the /usr lower, and every pacman install
-# then dies on "conflicting files"). /var/lib/pacman stays reachable as
-# a symlink recreated every boot by tmpfiles.d/mybox.conf, so the
-# stock pacman.conf DBPath keeps working.
+# Pacman db lives in /usr: it describes the image's packages, so it ships
+# and rebases with them. /var is a bind that hides the image's, so
+# tmpfiles.d/mybox.conf recreates the /var/lib/pacman link on every boot.
 RUN mv /var/lib/pacman /usr/lib/pacman && \
     ln -s ../../usr/lib/pacman /var/lib/pacman
 

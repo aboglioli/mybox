@@ -3,9 +3,10 @@
 #
 #   image /<tree>  (lower)  +  /.mybox/<tree>/diff  (upper)  ->  /<tree>
 #
-# for etc and usr — the only trees whose image content is worth layering
+# for etc, the only writable tree whose image content is worth layering
 # under. The image tree IS the lower, so nothing needs seeding and a newer
-# image shows through wherever you have not changed it.
+# image shows through wherever you have not changed it. /usr is not touched:
+# it stays the image's, read-only.
 #
 # /var and /opt are plain binds instead. The image ships 5 files and 5
 # symlinks in /var (the rest is empty directories) and nothing at all in
@@ -16,10 +17,9 @@
 #
 # This is mybox's initrd. It has to run as PID 1 because systemd reads /etc
 # — machine-id, preset symlinks, masks — before any unit could mount an
-# overlay over it, and /usr must be in place before the boot transaction is
-# built or a runtime-installed unit is a dangling enable.
+# overlay over it.
 #
-# Every upper lives in ONE host bind that is never itself overlaid: the
+# The upper lives in ONE host bind that is never itself overlaid: the
 # kernel refuses overlayfs as an upperdir, so an upper under /var would
 # break the moment /var became an overlay.
 #
@@ -32,7 +32,7 @@ STATE=/.mybox                 # host bind; holds every upper and bind
 RUNTIME=/run/mybox            # published lowers + parked mounts
 PARK=$RUNTIME/preserved
 
-OVERLAY=(etc usr)             # image lower + persistent upper
+OVERLAY=(etc)                 # image lower + persistent upper
 BIND=(var opt)                # no image content to layer under; plain bind
 MANAGED=("${OVERLAY[@]}" "${BIND[@]}")
 
@@ -66,7 +66,7 @@ park_path() { printf '%s/%s' "$PARK" "${1//\//_}"; }
 # stays the runtime's business rather than a hardcoded guess.
 park_runtime_mounts() {
     local target inside=() re
-    # Matches any path INSIDE a managed tree: ^/(etc|usr|var|opt)/
+    # Matches any path INSIDE a managed tree: ^/(etc|var|opt)/
     # Binds shadow their mountpoint exactly like overlays do, so /var/tmp
     # needs parking whether /var is overlaid or bound.
     re="^/($(IFS='|'; printf '%s' "${MANAGED[*]}"))/"

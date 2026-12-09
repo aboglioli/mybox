@@ -9,8 +9,8 @@ accident.
 
 Persistence is **not** here. `mybox@.container` binds
 `/srv/users/<uid>/<name>` at `/.mybox` and `/usr/libexec/mybox/preinit`
-builds `/etc`, `/usr`, `/var` and `/opt` on top of it before systemd
-starts, plus plain binds for `/home` and `/srv`. None of it is optional.
+builds `/etc`, `/var` and `/opt` on top of it before systemd
+starts (`/usr` is the image's, read-only), plus plain binds for `/home` and `/srv`. None of it is optional.
 A throwaway box is just another name, `just install test` →
 `/srv/users/<uid>/test`, and you delete that directory when done
 (`podman unshare rm -rf`, since box root's files are in your subuid range).
@@ -24,7 +24,7 @@ A throwaway box is just another name, `just install test` →
 | `10-gui.conf` | binds `%t/mybox-gui` at `/mnt/host`, where `host/mybox-gui.service` hard links your session's wayland / pipewire / pulse sockets while a session runs — the GUI comes and goes without restarting the box. Only under the desktop account itself |
 | `20-gpu.conf` | `/dev/dri`, `/dev/snd`, `/dev/input` — what the owning account may open, not keyboards |
 | `30-nvidia.conf` | `AddDevice=nvidia.com/gpu=all` via CDI — device nodes and host userland, nothing installed inside |
-| `40-virt.conf` | `/dev/kvm`, `/dev/vhost-net` for libvirt + QEMU inside |
+| `40-virt.conf` | `/dev/kvm`, `/dev/vhost-net` and the virt variant image (`just build-variant virt`) |
 | `60-shared-folder.conf` | bind `/mnt/shared` |
 | `85-publish-ssh.conf` | expose the box's sshd at `<host>:2222` |
 

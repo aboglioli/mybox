@@ -29,7 +29,7 @@
 # Lifecycle:
 #   config change   edit drop-in → daemon-reload → restart (state kept)
 #   image rebase    pull/build image → restart
-#   factory reset   stop → rm -rf /srv/users/<uid>/<name>/{etc,usr}/diff → start
+#   factory reset   stop → rm -rf /srv/users/<uid>/<name>/etc/diff → start
 
 [Unit]
 Description=%i — rootless system container (systemd PID 1)
@@ -45,8 +45,11 @@ HostName=%i
 # date tag here to freeze. Local dev: `just build` tags a local build
 # over this same reference in YOUR rootless store.
 Image=ghcr.io/aboglioli/mybox:latest
+# The image is the system: /usr and everything else not mounted below is
+# read-only. More system packages mean an image built FROM this one.
+ReadOnly=true
 # Not /sbin/init directly: the pre-init assembles the root filesystem
-# (every image-owned tree as an overlay over the host state bind) and then
+# (the /etc overlay and the /var and /opt binds) and then
 # execs systemd, which PID 1 could not do for itself — it reads /etc before
 # any unit runs. podman still treats this as a systemd container because
 # --systemd=always is set explicitly below.
@@ -95,16 +98,14 @@ ShmSize=4g
 # the host under /srv/users/<uid>/<name>, the rootless half of the
 # myenv storage convention.
 #
-# ONE bind carries the system state. /.mybox holds an overlay upper per
-# image-owned tree, which /usr/libexec/mybox/preinit mounts before systemd
-# starts:
+# ONE bind carries the system state, which /usr/libexec/mybox/preinit
+# mounts before systemd starts:
 #
-#   /.mybox/etc  ->  /etc  (overlay)   /.mybox/usr  ->  /usr (overlay)
+#   /.mybox/etc  ->  /etc  (overlay)
 #   /.mybox/var  ->  /var  (bind)      /.mybox/opt  ->  /opt (bind)
 #
 # It is mounted at a path that is NEVER itself overlaid, because the kernel
-# refuses overlayfs as an upperdir — an upper stored inside /var stops
-# working the moment /var is an overlay.
+# refuses overlayfs as an upperdir.
 #
 # /home and /srv stay plain binds: they hold no image content to layer
 # over, and /srv is empty by contract for nested quadlets to fill.

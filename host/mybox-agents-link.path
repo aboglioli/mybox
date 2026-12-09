@@ -1,0 +1,11 @@
+# An agent that restarts creates a new socket, and the old hard link would
+# point at the dead one.
+
+[Unit]
+Description=Relink the agent sockets for mybox when they change
+PartOf=mybox-agents.service
+
+[Path]
+PathChanged=%t/gnupg/S.gpg-agent.extra
+PathChanged=%t/ssh-agent.socket
+PathChanged=%t/gcr/ssh

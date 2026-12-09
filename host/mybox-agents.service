@@ -1,0 +1,25 @@
+# Share this session's ssh and gpg agents with the account's boxes — HOST
+# user units, not part of any box. Opt-in per box: 51-ssh-agent.conf and
+# 52-gpg-agent.conf each mount one directory of %t/mybox-agents.
+#
+# Private keys never leave the host. A box can still ask the agent to sign
+# or decrypt while these links exist, so they live only as long as the
+# desktop session.
+#
+# The linking itself is mybox-agents-link.service, which the .path unit
+# runs again whenever an agent recreates its socket.
+
+[Unit]
+Description=Share the session's ssh and gpg agents with mybox
+PartOf=graphical-session.target
+After=graphical-session.target
+Wants=mybox-agents-link.path mybox-agents-link.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/bin/gpgconf --launch gpg-agent
+ExecStop=/usr/bin/rm -f %t/mybox-agents/ssh/agent %t/mybox-agents/gpg/agent %t/mybox-agents/gpg/pubkeys.asc
+
+[Install]
+WantedBy=graphical-session.target

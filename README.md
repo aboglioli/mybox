@@ -386,15 +386,30 @@ To try a package without building anything, add a drop-in with
 `[Container]` / `ReadOnly=false`: `sudo pacman -S` then writes to the
 container's own layer, which is gone at the next restart.
 
-## SSH keys
+## SSH and GPG keys
 
-Two options, usable together:
+| Option | The box can copy the key | The box can use it |
+|---|---|---|
+| its own key (`ssh-keygen` inside, persists in `/home`) | that key only | that key only |
+| `51-ssh-agent`, `52-gpg-agent` | no | while your desktop session runs |
+| `50-ssh-keys`: host `~/.ssh` mounted read-only | yes | yes |
 
-- **The box's own key**: `ssh-keygen` inside. It persists in the box's
-  `/home` and can be revoked on its own.
-- **Your host keys**: the `50-ssh-keys` drop-in mounts the owning
-  account's `~/.ssh` read-only. Everything running as the box user can
-  read them, so leave it out for untrusted code.
+Leave all of them out of boxes that run untrusted code.
+
+**Agent forwarding** works like the GUI sockets. `host/mybox-agents.service`
+hard links the ssh-agent socket and gpg-agent's restricted *extra* socket
+into `%t/mybox-agents/{ssh,gpg}`, a `.path` unit relinks them when an agent
+restarts, and logging out removes them. Each drop-in mounts one directory
+read-only at `/mnt/host-agents/`.
+
+Inside, shells set `SSH_AUTH_SOCK` unless something else already did. For
+gpg the runtime agent socket links to the host's, the box's own agent is
+switched off and your public keys are imported. Commit signing then needs
+only your usual git config.
+
+While a passphrase is cached, code in the box can sign without asking.
+`ssh-add -c` confirms each ssh use; a hardware key requiring touch protects
+both.
 
 ## Homebrew
 

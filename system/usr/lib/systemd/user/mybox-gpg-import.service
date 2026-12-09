@@ -1,0 +1,11 @@
+[Unit]
+Description=Import the host's public keys for the forwarded gpg-agent
+ConditionPathExists=/mnt/host-agents/gpg/pubkeys.asc
+After=mybox-host-sockets.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/gpg --batch --quiet --import /mnt/host-agents/gpg/pubkeys.asc
+
+[Install]
+WantedBy=default.target

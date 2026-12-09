@@ -10,7 +10,7 @@
 #
 # Only these three. The rest of the runtime dir — the session bus, the
 # gpg and ssh agents, podman.sock — would each let box code act as you
-# outside the box.
+# outside the box. The agents are a separate opt-in, mybox-agents.service.
 #
 # The wayland socket is renamed to wayland-1 whatever the compositor
 # calls it (niri/sway wayland-1, GNOME/KDE wayland-0), so the box side

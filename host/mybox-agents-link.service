@@ -1,0 +1,21 @@
+# Hard links, like mybox-gui.service: the box mounts the directory once and
+# the links come and go inside it.
+#
+# gpg: only the EXTRA socket, gpg-agent's restricted one for forwarding (no
+# exporting or managing secret keys). The public halves of your secret keys
+# go beside it so the box can import them.
+#
+# ssh: $SSH_AUTH_SOCK, else the ssh-agent.socket or gcr paths. It has to live
+# under %t, because a hard link cannot cross filesystems.
+
+[Unit]
+Description=Link the agent sockets for mybox
+PartOf=mybox-agents.service
+After=mybox-agents.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/mkdir -p -m 0700 %t/mybox-agents/ssh %t/mybox-agents/gpg
+ExecStart=-/usr/bin/sh -c 'sock=$$(gpgconf --list-dirs agent-extra-socket); rm -f %t/mybox-agents/gpg/agent; test -S "$$sock" && ln "$$sock" %t/mybox-agents/gpg/agent'
+ExecStart=-/usr/bin/sh -c 'keys=$$(gpg --batch --list-secret-keys --with-colons | awk -F: \'$$1=="sec"{p=1;next} p&&$$1=="fpr"{print $$10;p=0}\'); test -n "$$keys" && gpg --batch --yes --armor --output %t/mybox-agents/gpg/pubkeys.asc --export $$keys'
+ExecStart=-/usr/bin/sh -c 'rm -f %t/mybox-agents/ssh/agent; for sock in "$$SSH_AUTH_SOCK" %t/ssh-agent.socket %t/gcr/ssh; do test -S "$$sock" && exec ln "$$sock" %t/mybox-agents/ssh/agent; done'

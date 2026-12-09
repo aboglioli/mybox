@@ -26,6 +26,8 @@ A throwaway box is just another name, `just install test` →
 | `30-nvidia.conf` | `AddDevice=nvidia.com/gpu=all` via CDI — device nodes and host userland, nothing installed inside |
 | `40-virt.conf` | `/dev/kvm`, `/dev/vhost-net` and the virt variant image (`just build-variant virt`) |
 | `50-ssh-keys.conf` | the owning account's `~/.ssh`, read-only |
+| `51-ssh-agent.conf` | sign with the host's ssh-agent; keys stay on the host. Needs `host/mybox-agents.service` |
+| `52-gpg-agent.conf` | sign and decrypt with the host's gpg-agent (restricted socket). Same host unit |
 | `60-shared-folder.conf` | bind `/mnt/shared` |
 | `85-publish-ssh.conf` | expose the box's sshd at `<host>:2222` |
 

@@ -118,7 +118,8 @@ RUN sed -i -E 's/^(session[[:space:]]+)required([[:space:]]+pam_limits\.so)/\1op
 # depending on that condition firing.
 RUN systemctl preset-all && \
     systemctl --global enable podman.socket podman-restart.service \
-                              mybox-host-sockets.service mybox-xwayland.path && \
+                              mybox-host-sockets.service mybox-xwayland.path \
+                              mybox-gpg-import.service mybox-gpg-import.path && \
     systemctl --global disable pipewire.socket pipewire.service && \
     systemd-sysusers && \
     systemd-machine-id-setup

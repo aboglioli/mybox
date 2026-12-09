@@ -23,9 +23,18 @@ set -eu
 run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 mkdir -p "$run"
 
-for name in wayland-1 pipewire-0 pulse/native; do
-    dir="$run/$(dirname -- "$name")"
-    [ -L "$dir" ] && rm -f "$dir"
-    [ -d "$dir" ] || mkdir -m 0700 "$dir"
-    ln -sfn "/mnt/host/$name" "$run/$name"
-done
+if [ -d /mnt/host ]; then
+    for name in wayland-1 pipewire-0 pulse/native; do
+        dir="$run/$(dirname -- "$name")"
+        [ -L "$dir" ] && rm -f "$dir"
+        [ -d "$dir" ] || mkdir -m 0700 "$dir"
+        ln -sfn "/mnt/host/$name" "$run/$name"
+    done
+fi
+
+# 52-gpg-agent.conf: gpg looks for its agent here, so point that at the
+# host's restricted socket.
+if [ -d /mnt/host-agents/gpg ]; then
+    [ -d "$run/gnupg" ] || mkdir -m 0700 "$run/gnupg"
+    ln -sfn /mnt/host-agents/gpg/agent "$run/gnupg/S.gpg-agent"
+fi

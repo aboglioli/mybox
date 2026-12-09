@@ -60,8 +60,9 @@ build-variant variant:
 #   just install dev                           # box `dev`, default set
 #   just install games 01-boot 20-gpu 30-nvidia
 #
-# With 10-gui it also installs and enables host/mybox-gui.service, the
-# host user unit that shares the desktop session's sockets with every box.
+# With 10-gui it also installs and enables host/mybox-gui.service, and with
+# 51-ssh-agent or 52-gpg-agent host/mybox-agents.service: the host user units
+# that share the desktop session's sockets with every box.
 #
 # Install the template + one box with its drop-ins, then daemon-reload.
 install name=mybox_name *dropins:
@@ -95,21 +96,26 @@ install name=mybox_name *dropins:
       [[ -f "$SRC/container/$b.conf" ]] || continue
       grep -qw -- "$b" <<<"$LIST" || { echo "    removing stale drop-in: $b"; rm -f "$f"; }
     done
-    # 10-gui needs the host side that shares the session's sockets. One
-    # unit serves every box of this account, so it stays while any
-    # installed box still has 10-gui.
-    if grep -qw -- 10-gui <<<"$LIST"; then
-      mkdir -p "{{host_unit_dir}}"
-      ln -sfn "$SRC/host/mybox-gui.service" "{{host_unit_dir}}/mybox-gui.service"
-      systemctl --user daemon-reload
-      systemctl --user enable mybox-gui.service
-      if systemctl --user is-active -q graphical-session.target; then
-        systemctl --user restart mybox-gui.service
+    # Drop-ins that need a host side: the unit that shares the session's
+    # sockets. One serves every box of this account, so it stays while any
+    # installed box still selects it.
+    host_unit() {
+      local unit=$1 pattern=$2; shift 2
+      if grep -qwE -- "$pattern" <<<"$LIST"; then
+        mkdir -p "{{host_unit_dir}}"
+        for f in "$unit.service" "$@"; do ln -sfn "$SRC/host/$f" "{{host_unit_dir}}/$f"; done
+        systemctl --user daemon-reload
+        systemctl --user enable "$unit.service"
+        if systemctl --user is-active -q graphical-session.target; then
+          systemctl --user restart "$unit.service"
+        fi
+      elif ! ls "$QD"/*.container.d/ 2>/dev/null | grep -qwE -- "$pattern"; then
+        systemctl --user disable --now "$unit.service" 2>/dev/null || true
+        for f in "$unit.service" "$@"; do rm -f "{{host_unit_dir}}/$f"; done
       fi
-    elif ! compgen -G "$QD/*.container.d/10-gui.conf" >/dev/null; then
-      systemctl --user disable --now mybox-gui.service 2>/dev/null || true
-      rm -f "{{host_unit_dir}}/mybox-gui.service"
-    fi
+    }
+    host_unit mybox-gui '10-gui'
+    host_unit mybox-agents '51-ssh-agent|52-gpg-agent' mybox-agents-link.service mybox-agents-link.path
     systemctl --user daemon-reload
     echo ">>> installed mybox@$NAME (state: /srv/users/$(id -u)/$NAME)"
     echo "    drop-ins: $LIST"
@@ -119,11 +125,11 @@ install name=mybox_name *dropins:
 # older installs into links), keeping which drop-ins each box selects.
 # Links to drop-ins deleted from the repo are removed.
 #
-# Relink the template, every box's drop-ins and the host unit, then daemon-reload.
+# Relink the template, every box's drop-ins and the host units, then daemon-reload.
 sync:
     #!/usr/bin/env bash
     set -euo pipefail
-    SRC="{{mybox_dir}}"; QD="{{quadlet_dir}}"; HU="{{host_unit_dir}}/mybox-gui.service"
+    SRC="{{mybox_dir}}"; QD="{{quadlet_dir}}"
     [[ -e "$QD/mybox@.container" || -L "$QD/mybox@.container" ]] ||
       { echo "ERROR: mybox is not installed — run: just install" >&2; exit 1; }
     ln -sfn "$SRC/mybox@.container" "$QD/mybox@.container"
@@ -136,9 +142,10 @@ sync:
         echo "removing deleted drop-in: ${f#"$QD"/}"; rm -f "$f"
       fi
     done
-    if [[ -e "$HU" || -L "$HU" ]]; then
-      ln -sfn "$SRC/host/mybox-gui.service" "$HU"
-    fi
+    for f in "$SRC"/host/*; do
+      installed="{{host_unit_dir}}/$(basename "$f")"
+      if [[ -e "$installed" || -L "$installed" ]]; then ln -sfn "$f" "$installed"; fi
+    done
     systemctl --user daemon-reload
 
 # Start a box — systemd creates the container from the image.

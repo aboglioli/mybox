@@ -28,13 +28,13 @@ mybox_name := env_var_or_default("MYBOX_NAME", "mybox")
 mybox_username := env_var_or_default("MYBOX_USERNAME", "user")
 
 # Default drop-in set for `just install`: a desktop box with the GPU, up
-# with your user manager and the GUI whenever a session runs.
+# and down with your graphical session. 01-boot replaces 10-gui for a box
+# without a desktop.
 # Persistence is NOT here — it is part of mybox@.container itself.
-mybox_dropins := env_var_or_default("MYBOX_DROPINS", "01-boot 05-user 10-gui 20-gpu 30-nvidia 85-publish-ssh")
+mybox_dropins := env_var_or_default("MYBOX_DROPINS", "05-user 10-gui 20-gpu 30-nvidia 85-publish-ssh")
 
 config_dir := env_var_or_default("XDG_CONFIG_HOME", env_var("HOME") / ".config")
 quadlet_dir := config_dir / "containers/systemd"
-host_unit_dir := config_dir / "systemd/user"
 
 default:
     @just --list --unsorted
@@ -58,11 +58,8 @@ build-variant variant:
 # digits and inner dashes. Name drop-ins to override the default set:
 #   just install                               # box `mybox`, default set
 #   just install dev                           # box `dev`, default set
-#   just install mybox +50-ssh-gpg              # default set plus one
+#   just install mybox +50-ssh-keys             # default set plus one
 #   just install games 01-boot 20-gpu 30-nvidia
-#
-# With 10-gui it also installs and enables host/mybox-gui.service, the host
-# user unit that shares the desktop session's GUI sockets with those boxes.
 #
 # Install the template + one box with its drop-ins, then daemon-reload.
 install name=mybox_name *dropins:
@@ -76,6 +73,9 @@ install name=mybox_name *dropins:
     # `+name` adds to the default set instead of replacing it.
     if [[ -z "$LIST" ]]; then LIST="{{mybox_dropins}}"
     elif [[ "$LIST" == +* ]]; then LIST="{{mybox_dropins}} ${LIST//+/}"
+    fi
+    if grep -qw -- 01-boot <<<"$LIST" && grep -qw -- 10-gui <<<"$LIST"; then
+      echo "ERROR: 01-boot and 10-gui conflict: a box starts either at boot or with the graphical session" >&2; exit 1
     fi
     for d in $LIST; do
       [[ -f "$SRC/container/$d.conf" ]] || { echo "ERROR: no drop-in container/$d.conf" >&2; exit 1; }
@@ -100,7 +100,6 @@ install name=mybox_name *dropins:
       [[ -f "$SRC/container/$b.conf" ]] || continue
       grep -qw -- "$b" <<<"$LIST" || { echo "    removing stale drop-in: $b"; rm -f "$f"; }
     done
-    just --justfile "{{justfile()}}" _host-units
     systemctl --user daemon-reload
     echo ">>> installed mybox@$NAME (state: /srv/users/$(id -u)/$NAME)"
     echo "    drop-ins: $LIST"
@@ -110,7 +109,7 @@ install name=mybox_name *dropins:
 # older installs into links), keeping which drop-ins each box selects.
 # Links to drop-ins deleted from the repo are removed.
 #
-# Relink the template, every box's drop-ins and the host units, then daemon-reload.
+# Relink the template and every box's drop-ins, then daemon-reload.
 sync:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -127,27 +126,6 @@ sync:
         echo "removing deleted drop-in: ${f#"$QD"/}"; rm -f "$f"
       fi
     done
-    just --justfile "{{justfile()}}" _host-units
-
-# One host unit shares the GUI with every box of this account: present while
-# any installed box selects 10-gui.
-_host-units:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    HU="{{host_unit_dir}}"
-    if compgen -G "{{quadlet_dir}}/*.container.d/10-gui.conf" >/dev/null; then
-      mkdir -p "$HU"
-      ln -sfn "{{mybox_dir}}/host/mybox-gui.service" "$HU/mybox-gui.service"
-      systemctl --user daemon-reload
-      systemctl --user enable mybox-gui.service
-      if systemctl --user is-active -q graphical-session.target; then
-        systemctl --user restart mybox-gui.service
-      fi
-    elif [[ -L "$HU/mybox-gui.service" ]]; then
-      systemctl --user disable --now mybox-gui.service 2>/dev/null || true
-      rm -f "$HU/mybox-gui.service"
-    fi
-    systemctl --user daemon-reload
 
 # Start a box — systemd creates the container from the image.
 start name=mybox_name:

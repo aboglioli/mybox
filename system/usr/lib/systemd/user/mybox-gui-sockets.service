@@ -3,16 +3,15 @@
 # them at the standard paths. See the script for the rationale.
 #
 # Enabled for every session by `systemctl --global enable` at image
-# build time. A clean no-op on a box without 10-gui.conf or 50-ssh-gpg.conf.
+# build time. A clean no-op on a box without 10-gui.conf.
 [Unit]
-Description=Link host sockets into XDG_RUNTIME_DIR
-ConditionPathIsDirectory=|/mnt/host/gui
-ConditionPathIsDirectory=|/mnt/host/gpg
+Description=Link host GUI sockets into XDG_RUNTIME_DIR
+ConditionPathIsDirectory=/mnt/host/gui
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/libexec/mybox/link-host-sockets
+ExecStart=/usr/libexec/mybox/link-gui-sockets
 
 [Install]
 WantedBy=default.target

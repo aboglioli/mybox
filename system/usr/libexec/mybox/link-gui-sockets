@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Client-of-host GUI: 10-gui.conf mounts the host's wayland, pipewire and
+# pulse sockets under /mnt/host/gui — NOT under /run/user, which logind
+# re-creates as a fresh tmpfs at login and would shadow.
+#
+# Link them into XDG_RUNTIME_DIR so libwayland, libpulse, pipewire and
+# flatpak's --socket=* find them at the standard paths with no per-app env.
+#
+# pulse/ is a REAL directory with only the socket linked: libpulse opens
+# $XDG_RUNTIME_DIR/pulse with O_NOFOLLOW to check it is private, and
+# refuses a symlinked one with "Too many levels of symbolic links".
+#
+# NEVER link a `bus`: /run/user/<uid>/bus is the box's OWN session bus;
+# a host bus over it would break nested rootless podman's cgroup manager.
+# Wired via mybox-gui-sockets.service (ConditionPathIsDirectory=/mnt/host/gui).
+set -eu
+
+run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+mkdir -p "$run"
+
+for name in wayland-1 pipewire-0 pulse/native; do
+    dir="$run/$(dirname -- "$name")"
+    [ -L "$dir" ] && rm -f "$dir"
+    [ -d "$dir" ] || mkdir -m 0700 "$dir"
+    ln -sfn "/mnt/host/gui/$name" "$run/$name"
+done

@@ -7,8 +7,8 @@
 #   your own account      ~/.config/containers/systemd/ — the box user
 #                         IS you (keep-id below), so host sockets, files
 #                         and devices you can open, it can open. Starts
-#                         with your session (10-gui.conf) or your user
-#                         manager (01-boot.conf + linger).
+#                         with your desktop session (10-gui.conf) or
+#                         your user manager (01-boot.conf + linger).
 #   a dedicated account   a system user that owns nothing but the box
 #                         (README "Isolated box"). Boot-starts through
 #                         linger; an escape lands in an account with
@@ -161,4 +161,5 @@ ExecStartPre=/usr/bin/touch /srv/users/%U/%i/container.env
 TimeoutStopSec=60
 
 # No [Install]: whether the box starts on its own is a per-instance
-# drop-in choice — 01-boot.conf starts it with the user manager.
+# drop-in choice — 01-boot.conf starts it with the user manager,
+# 10-gui.conf with the graphical session.

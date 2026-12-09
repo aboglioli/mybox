@@ -28,7 +28,7 @@ ARG ARCH_SNAPSHOT=2026/12/06
 # ICD) from the host, mesa covers Intel/AMD, and without the loaders
 # neither is reachable from any app. xorg-xwayland + xwayland-satellite
 # give X11 apps (Steam's client among them) a DISPLAY on the host's
-# compositor; mybox-xwayland.path starts them when it is there.
+# compositor; mybox-xwayland.service starts them when it is there.
 # Nested podman is crun + pasta + netavark; slirp4netns is gone
 # (podman 6 removed it) and buildah/skopeo are vendored into podman.
 # fuse-overlayfs stays ONLY as the storage fallback for ephemeral runs:
@@ -63,7 +63,7 @@ RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/
 # Overlay our config AFTER pacman so nothing clobbers the drop-ins.
 COPY system/etc /etc
 COPY system/usr /usr
-RUN chmod +x /usr/libexec/mybox/flatpak-setup /usr/libexec/mybox/link-host-sockets \
+RUN chmod +x /usr/libexec/mybox/flatpak-setup /usr/libexec/mybox/link-gui-sockets \
              /usr/libexec/mybox/preinit /usr/libexec/mybox/user-setup \
              /usr/libexec/mybox/homebrew-setup \
              /usr/local/bin/mybox && \
@@ -99,13 +99,13 @@ RUN sed -i -E 's/^(session[[:space:]]+)required([[:space:]]+pam_limits\.so)/\1op
 #
 #   podman.socket / podman-restart.service  rootless API socket +
 #       resume of the user's --restart=always containers after a boot
-#   mybox-host-sockets / mybox-xwayland.path  GUI wiring; both self-gate
+#   mybox-gui-sockets / mybox-xwayland  GUI wiring; both self-gate
 #       on Condition= so they are clean no-ops in a headless container
 #
 # pipewire.socket is DISABLED for the opposite reason. pipewire arrives
 # as a dependency and its package enables the socket globally, but the
 # usual mybox GUI (10-gui.conf) is a CLIENT of the host's pipewire: the
-# host sockets are bind-mounted at /mnt/host/gui and linked into
+# host sockets are mounted at /mnt/host/gui and linked into
 # XDG_RUNTIME_DIR, and a nested daemon racing to create its own
 # pipewire-0 there shadows them — silence, intermittently. A
 # box that runs its own compositor (a streaming server) enables it.
@@ -118,7 +118,7 @@ RUN sed -i -E 's/^(session[[:space:]]+)required([[:space:]]+pam_limits\.so)/\1op
 # depending on that condition firing.
 RUN systemctl preset-all && \
     systemctl --global enable podman.socket podman-restart.service \
-                              mybox-host-sockets.service mybox-xwayland.path && \
+                              mybox-gui-sockets.service mybox-xwayland.service && \
     systemctl --global disable pipewire.socket pipewire.service && \
     systemd-sysusers && \
     systemd-machine-id-setup

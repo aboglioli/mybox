@@ -1,7 +1,7 @@
 # Xwayland INSIDE the container, as a client of the host Wayland
 # compositor — gives a real in-container DISPLAY=:0 (matches gui.conf).
-# Started by mybox-xwayland.path when the host socket appears; it exits
-# with the compositor, and the path unit starts it again with the next.
+# Starts with the box's user manager when 10-gui.conf mounted the host's
+# wayland socket; the box stops with the compositor, and so does this.
 #
 # Why not the host's :0: niri/xwayland-satellite keep :0 only as an
 # ABSTRACT socket (@/tmp/.X11-unix/X0), and abstract sockets are network-
@@ -13,10 +13,14 @@
 [Unit]
 Description=Xwayland inside the container (host :0 is unreachable)
 ConditionPathExists=/usr/bin/xwayland-satellite
-Requires=mybox-host-sockets.service
-After=mybox-host-sockets.service
+ConditionPathExists=/mnt/host/gui/wayland-1
+Requires=mybox-gui-sockets.service
+After=mybox-gui-sockets.service
 
 [Service]
 Type=notify
 NotifyAccess=all
 ExecStart=/usr/bin/xwayland-satellite :0
+
+[Install]
+WantedBy=default.target

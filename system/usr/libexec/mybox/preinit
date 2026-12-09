@@ -167,9 +167,6 @@ mountpoint -q "$STATE" ||
 # podman's own binds, created on the host for the same reason.
 for dir in /home /srv; do own_by_root "$dir"; done
 
-[ -z "$(ls -A "$STATE/usr/diff" 2>/dev/null)" ] ||
-    warn "$STATE/usr/diff is ignored: /usr is read-only, put those packages in an image built FROM this one"
-
 park_runtime_mounts
 for tree in "${OVERLAY[@]}"; do overlay_tree "$tree"; done
 for tree in "${BIND[@]}"; do bind_tree "$tree"; done

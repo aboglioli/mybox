@@ -67,8 +67,8 @@ jobs:
 
             # Enablement is baked at build time, so its absence is a
             # build bug, not a runtime surprise.
-            test -L /usr/share/factory/etc/systemd/user/default.target.wants/mybox-host-sockets.service
-            test -L /usr/share/factory/etc/systemd/user/default.target.wants/mybox-xwayland.path
+            test -L /usr/share/factory/etc/systemd/user/default.target.wants/mybox-gui-sockets.service
+            test -L /usr/share/factory/etc/systemd/user/default.target.wants/mybox-xwayland.service
             test -x /usr/bin/xwayland-satellite
             test -L /usr/share/factory/etc/systemd/system/multi-user.target.wants/mybox-user-setup.service
             test -L /usr/share/factory/etc/systemd/system/multi-user.target.wants/mybox-homebrew.service
@@ -143,8 +143,13 @@ jobs:
               done
 
               grep -q "^WantedBy=default.target" /tmp/full
+              grep -q "^WantedBy=graphical-session.target" /tmp/full
+              grep -q "^ConditionPathExists=%t/wayland-1" /tmp/full
+              grep -q -- "-v %t/wayland-1:/mnt/host/gui/wayland-1 " /tmp/full
+              grep -q -- "-v %h/.ssh:/mnt/host/ssh:ro " /tmp/full
               grep -q -- "--device nvidia.com/gpu=all" /tmp/full
               ! grep -q "^WantedBy=" /tmp/bare
+              ! grep -q -- "/mnt/host/" /tmp/bare
               ! grep -q -- "--device nvidia.com/gpu=all" /tmp/bare
             '
 

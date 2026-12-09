@@ -2,7 +2,7 @@
 # half of /etc/profile.d/xdg.sh. `podman exec` (just enter) gives a bare
 # process with no PAM and no logind session, so XDG_RUNTIME_DIR is unset
 # and everything keyed off it (the Wayland/PipeWire/Pulse links
-# mybox-host-sockets makes, rootless podman's runtime root) resolves
+# mybox-gui-sockets makes, rootless podman's runtime root) resolves
 # wrong.
 #
 # Derived from `id -u`, never hardcoded: MYBOX_UID is configurable.

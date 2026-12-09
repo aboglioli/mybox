@@ -26,7 +26,6 @@ mybox/
 ├── container.env.example        # MYBOX_* runtime config template
 ├── variants/                    # images built FROM the base
 ├── container/                   # quadlet drop-ins (see container/README.md)
-├── host/mybox-gui.service       # HOST user unit: shares the session's sockets
 └── system/                      # image config tree (Containerfile COPY)
     ├── etc/                     # → /etc (snapshotted to /usr/share/factory/etc)
     └── usr/                     # → /usr (immutable at runtime)
@@ -136,10 +135,30 @@ fails with the reason in `journalctl --user -u mybox@<name>`.
 Publishing the read-only lowers is the one exception — it only powers
 `mybox diff`, so it warns and carries on.
 
+## Where things are mounted
+
+Three places, by what the thing is. Drop-ins you add should follow them.
+
+| What | Host | In the box |
+|---|---|---|
+| the box's state | `/srv/users/<uid>/<name>` | `/.mybox` (→ `/etc`, `/var`, `/opt`), `/home`, `/srv` |
+| shared from the host | see below | `/mnt/host/<thing>` |
+| the box's own runtime mounts | — | `/run/mybox/` |
+
+| Drop-in | Host | In the box |
+|---|---|---|
+| `10-gui` | `%t/wayland-1`, `%t/pipewire-0`, `%t/pulse/native` | `/mnt/host/gui/` |
+| `50-ssh-keys` | `~/.ssh` (read-only) | `/mnt/host/ssh` |
+| `60-shared-folder` | `/mnt/shared` | `/mnt/host/shared` |
+
+`%t` is `/run/user/<uid>`. Devices keep their `/dev` paths. Nothing
+is installed on the host besides the quadlet links.
+
 ## Quick start
 
-A desktop box under your own account — its apps on your compositor, the
-GPU through CDI:
+A box under your own account with the GPU through CDI. For a desktop box,
+add `+10-gui`: its apps then draw on your compositor and it runs while your
+graphical session does:
 
 ```bash
 just install        # box `mybox`: link template + default drop-ins, daemon-reload
@@ -156,7 +175,7 @@ drop-ins:
 
 ```bash
 just install dev                                     # default drop-ins
-just install games 01-boot 20-gpu 30-nvidia
+just install games 01-boot 20-gpu 30-nvidia    # explicit set, no desktop
 just start games && just enter games
 ```
 
@@ -178,7 +197,7 @@ myenv storage convention. On myosi both exist already.
 | Recipe | What it does |
 |---|---|
 | `just build` | local build tagged over the published reference, into your rootless store |
-| `just install [name] [drop-ins…]` | **symlink** the template + the box's chosen drop-ins into `~/.config/containers/systemd`, `daemon-reload`. Declarative: removes previously-installed drop-ins not in the set. With `10-gui` it also links and enables `host/mybox-gui.service` |
+| `just install [name] [drop-ins…]` | **symlink** the template + the box's chosen drop-ins into `~/.config/containers/systemd`, `daemon-reload`. Declarative: removes previously-installed drop-ins not in the set. `+name` adds to the default set |
 | `just start` / `stop [name]` | start/stop the box — stop removes the container; the state survives |
 | `just sync` | repoint every installed link at this checkout (and turn copies from older installs into links), then `daemon-reload` |
 | `just restart [name]` | `sync`, then recreate against the current image + drop-ins |
@@ -231,7 +250,7 @@ the GPU and box root at the account's first
 subuid.
 
 The account's sockets are not your desktop's, so this shape is headless:
-no `10-gui.conf` (the hard links would be yours, and other accounts
+no `10-gui.conf` (the sockets are yours, and other accounts
 cannot traverse your runtime dir). Make sure your own state is not world-readable, or
 the isolation stops at file permissions: `/srv/users/<uid>` and
 anything holding keys should be `0700`.
@@ -247,26 +266,23 @@ install:
 | `mybox@.container` | `~/.config/containers/systemd/mybox@.container` |
 | *(per box)* a symlink to it | `~/.config/containers/systemd/mybox@<name>.container` |
 | `container/<drop-in>.conf` | `~/.config/containers/systemd/mybox@<name>.container.d/` |
-| `host/mybox-gui.service` *(with `10-gui`)* | `~/.config/systemd/user/`, enabled |
 
 ```bash
 Q=~/.config/containers/systemd
-mkdir -p $Q/mybox@mybox.container.d ~/.config/systemd/user
+mkdir -p $Q/mybox@mybox.container.d
 ln -s "$PWD/mybox@.container" $Q/
 ln -s mybox@.container $Q/mybox@mybox.container
 for d in 01-boot 10-gui 20-gpu 30-nvidia 85-publish-ssh; do
   ln -s "$PWD/container/$d.conf" $Q/mybox@mybox.container.d/
 done
-ln -s "$PWD/host/mybox-gui.service" ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now mybox-gui.service
 systemctl --user start mybox@mybox
 ```
 
 **The instance name is the box.** `%i` resolves to it everywhere,
 including every `/srv/users/%U/%i` path, so `mybox@games` is an
 independent box with its own state, hostname and container name. The
-symlink is what lets a box carry its own `[Install]` (`01-boot`) and its
+symlink is what lets a box carry its own `[Install]` (`01-boot`, `10-gui`) and its
 own drop-ins. `systemctl --user start mybox@<name>` works without one,
 but such a box gets only the drop-ins in the shared
 `mybox@.container.d/`. Two boxes on one host need different
@@ -281,42 +297,24 @@ systemctl --user cat mybox@mybox.service
 
 ## Start model
 
-**One box that is always the same box.** `01-boot.conf` starts it with
-its owner's user manager — at login, or at boot with linger and for the
-isolated account. Without it, only `just start` does.
+`01-boot` starts the box with its owner's user manager: at login, or at
+boot with linger. It is in the default set, and it is what the isolated
+account uses. With neither drop-in, only `just start` starts it.
 
-The GUI is not a start mode but something that comes and goes **inside
-a running box**:
+Add `10-gui` and the box instead runs with the graphical session: at boot
+the start is skipped, because there is no wayland socket yet, and the
+session starts it. It stops when the session ends and restarts with the
+compositor. `just start` with no session does nothing and reports success.
+For a box with no desktop, leave `10-gui` out.
 
-```
-box up        /mnt/host bound, empty: headless, sockets inside dangle
-login         host mybox-gui.service hard links wayland/pipewire/pulse
-              into %t/mybox-gui -> they appear at /mnt/host
-              -> mybox-xwayland.path starts Xwayland, apps can draw
-logout        mybox-gui.service removes the links; the box keeps running
-compositor    the target stops and starts again, the links are renewed,
-restart       new clients reach the new compositor
-```
+The box depends on the session because a bound socket is pinned to the
+inode it had at container start, and the compositor creates a new wayland
+socket every time it starts. Tying the box's life to the session makes the
+mounted sockets always the live ones, with no host service to relink them.
+The cost is that anything running in a `10-gui` box ends with the session,
+so leave `10-gui` out of a box that must outlive it.
 
-The box is never restarted for any of it — verified by starting
-the box with no session sockets, bringing the links up and down twice,
-and opening native Wayland, Xwayland, gamescope-nested and
-NVIDIA-offloaded windows in niri each time, all on one container start.
-
-That is the rootful layout's behaviour (boot headless, take the GUI at
-login, hand it back at logout) without its machinery: the two-instance
-template, the `Conflicts=`/`OnSuccess=` handover, the host `.path`
-trigger and the guard condition are gone. They existed because a bind of
-a socket needs the socket at container start and pins its inode
-forever; a bound **directory** whose entries are hard links has neither
-problem.
-
-Hard links rather than binds or symlinks: the host side runs as you,
-without privileges to bind-mount, and a symlink would point at a path
-that does not exist inside the box. A hard link is the socket inode
-itself, so `connect()` on it reaches the compositor.
-
-## Runtime user + SSH keys
+## Runtime user
 
 The image bakes NO user. `mybox-user-setup.service` creates one at boot
 from env — with no env at all you still get a default user
@@ -338,7 +336,7 @@ that alongside `~/.ssh/authorized_keys`. Local alternative — bind-mount
 a host file instead:
 
 ```
-Volume=/srv/users/%U/mybox/authorized_keys:/etc/ssh/authorized_keys.d/<user>:ro
+Volume=/srv/users/%U/%i/authorized_keys:/etc/ssh/authorized_keys.d/<user>:ro
 ```
 
 sshd listens on **port 2222**, published on the host by
@@ -385,6 +383,29 @@ variants after every base update.
 To try a package without building anything, add a drop-in with
 `[Container]` / `ReadOnly=false`: `sudo pacman -S` then writes to the
 container's own layer, which is gone at the next restart.
+
+## SSH keys
+
+```bash
+just install mybox +50-ssh-keys && just restart      # on the host
+```
+
+The drop-in mounts your host `~/.ssh` read-only at `/mnt/host/ssh`, and
+the box's ssh config offers the default key names from there, with its own
+`~/.ssh` first. `git` over ssh works with no setup. Commit signing can use
+the same key instead of gpg:
+
+```bash
+git config gpg.format ssh
+git config user.signingkey /mnt/host/ssh/id_ed25519.pub
+```
+
+Add that key as a signing key on your Git host once.
+
+Anything running as the box user can read the private keys. For a box that
+runs untrusted code leave the drop-in out and run `ssh-keygen` inside, which
+persists in that box's `/home`. gpg has no drop-in: generate a key in the
+box, or use SSH signing as above.
 
 ## Homebrew
 
@@ -458,7 +479,7 @@ niri from native Wayland (`vkcube`), X11 through the box's Xwayland
 (`glxgears`), a nested gamescope, and GLX offloaded to the discrete GPU.
 
 **X11 apps** get Xwayland inside the box: the base ships
-`xorg-xwayland` + `xwayland-satellite`, and `mybox-xwayland.path` starts
+`xorg-xwayland` + `xwayland-satellite`, and `mybox-xwayland.service` starts
 it on `DISPLAY=:0` whenever the host wayland socket is there. The host's
 own `:0` is unreachable — niri keeps it as an abstract socket, which is
 network-namespace scoped.

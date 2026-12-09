@@ -19,13 +19,14 @@ A throwaway box is just another name, `just install test` →
 
 | File | Adds |
 |---|---|
-| `01-boot.conf` | start with the owning user manager (`default.target`): at login, at boot with linger, and for the isolated account. Pairs with `10-gui` |
+| `01-boot.conf` | start with the owning user manager (`default.target`): at login, at boot with linger, and for the isolated account |
 | `05-user.conf` | template for pinning `MYBOX_USER`/`UID`/`GID`/`SHELL`/`AUTHORIZED_KEYS` in the repo — all commented, since per-box identity belongs in `/srv/users/<uid>/<name>/container.env` |
-| `10-gui.conf` | binds `%t/mybox-gui` at `/mnt/host`, where `host/mybox-gui.service` hard links your session's wayland / pipewire / pulse sockets while a session runs — the GUI comes and goes without restarting the box. Only under the desktop account itself |
+| `10-gui.conf` | mounts the session's wayland / pipewire / pulse sockets at `/mnt/host/gui` and ties the box to the graphical session: it starts, stops and restarts with it. Next to `01-boot` it makes the box wait for the session. Only under the desktop account itself |
 | `20-gpu.conf` | `/dev/dri`, `/dev/snd`, `/dev/input` — what the owning account may open, not keyboards |
 | `30-nvidia.conf` | `AddDevice=nvidia.com/gpu=all` via CDI — device nodes and host userland, nothing installed inside |
 | `40-virt.conf` | `/dev/kvm`, `/dev/vhost-net` and the virt variant image (`just build-variant virt`) |
-| `60-shared-folder.conf` | bind `/mnt/shared` |
+| `50-ssh-keys.conf` | host `~/.ssh` read-only at `/mnt/host/ssh`, so ssh and git in the box use your keys |
+| `60-shared-folder.conf` | host `/mnt/shared` at `/mnt/host/shared` |
 | `85-publish-ssh.conf` | expose the box's sshd at `<host>:2222` |
 
 ## Usage

@@ -93,6 +93,13 @@ Tmpfs=/var/tmp
 # reservation: the tmpfs only holds what is written to it.
 ShmSize=4g
 
+# podman's default of 2048 pids is not only a ceiling: systemd inside takes
+# its task limits as percentages of it, 15% (307) per service or scope and
+# 33% for the login user. One Firefox with a video tab needs more threads
+# than that and dies in thread creation. Unlimited here leaves the host
+# user's own limit as the bound.
+PidsLimit=-1
+
 # Persistent state — REQUIRED, not a drop-in. The container is
 # recreated on every stop/reload/boot, so everything writable lives on
 # the host under /srv/users/<uid>/<name>, the rootless half of the

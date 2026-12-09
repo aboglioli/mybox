@@ -29,6 +29,9 @@ ARG ARCH_SNAPSHOT=2026/12/06
 # neither is reachable from any app. xorg-xwayland + xwayland-satellite
 # give X11 apps (Steam's client among them) a DISPLAY on the host's
 # compositor; mybox-xwayland.service starts them when it is there.
+# xdg-desktop-portal-gtk is the portal backend: without one, flatpak apps
+# get no file chooser, settings or inhibit portals. at-spi2-core gives GTK
+# the accessibility bus it looks for.
 # Nested podman is crun + pasta + netavark; slirp4netns is gone
 # (podman 6 removed it) and buildah/skopeo are vendored into podman.
 # fuse-overlayfs stays ONLY as the storage fallback for ephemeral runs:
@@ -47,7 +50,8 @@ RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/
         rsync unzip diffutils \
         podman crun fuse-overlayfs passt \
         netavark aardvark-dns \
-        flatpak xdg-utils xorg-xwayland xwayland-satellite \
+        flatpak xdg-utils xdg-desktop-portal-gtk at-spi2-core \
+        xorg-xwayland xwayland-satellite \
         libglvnd vulkan-icd-loader mesa \
         age atuin dust lazygit zellij diffnav \
         base-devel mise && \

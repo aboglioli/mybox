@@ -70,6 +70,8 @@ jobs:
             test -L /usr/share/factory/etc/systemd/user/default.target.wants/mybox-gui-sockets.service
             test -L /usr/share/factory/etc/systemd/user/default.target.wants/mybox-xwayland.service
             test -x /usr/bin/xwayland-satellite
+            test -e /usr/share/xdg-desktop-portal/portals/gtk.portal
+            test -e /usr/share/xdg-desktop-portal/portals.conf
             test -L /usr/share/factory/etc/systemd/system/multi-user.target.wants/mybox-user-setup.service
             test -L /usr/share/factory/etc/systemd/system/multi-user.target.wants/mybox-homebrew.service
             test -x /usr/libexec/mybox/homebrew-setup

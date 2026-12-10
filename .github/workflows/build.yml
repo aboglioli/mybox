@@ -88,6 +88,9 @@ jobs:
             test -e /usr/lib/dri/iHD_drv_video.so
             test -e /usr/lib/dri/radeonsi_drv_video.so
             command -v prime-run vulkaninfo vkcube glxinfo glxgears vainfo nvtop >/dev/null
+            # Runs at all: a file capability outside the box bounding set
+            # makes exec fail with EPERM.
+            btop --version >/dev/null
 
             # The NVIDIA userland comes from the host through CDI, matched
             # to its kernel module. A copy in the image would be the wrong

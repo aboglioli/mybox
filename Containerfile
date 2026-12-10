@@ -90,6 +90,12 @@ ENV LANG=en_US.UTF-8 \
 RUN setcap cap_setuid+ep /usr/bin/newuidmap && \
     setcap cap_setgid+ep /usr/bin/newgidmap
 
+# Arch's btop carries cap_perfmon and cap_dac_read_search for Intel GPU
+# stats. The box's bounding set has neither, and the kernel refuses to exec
+# a file whose capabilities it cannot grant, even for root. Without them
+# btop runs and only misses what a rootless box could never read anyway.
+RUN setcap -r /usr/bin/btop
+
 # pam_limits from required to optional. The box runs rootless, so its hard
 # limits are the owning account's and nothing inside can raise them; any
 # package shipping a limits.d entry above them (gamemode's `nice -10`,

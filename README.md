@@ -149,7 +149,7 @@ Three places, by what the thing is. Drop-ins you add should follow them.
 |---|---|---|
 | `10-gui` | `%t/wayland-1`, `%t/pipewire-0`, `%t/pulse/native` | `/mnt/host/gui/` |
 | `50-ssh-keys` | `~/.ssh` (read-only) | `/mnt/host/ssh` |
-| `60-shared-folder` | `/mnt/shared` | `/mnt/host/shared` |
+| `60-shared-folder` | `~/shared` | `/mnt/host/shared` |
 
 `%t` is `/run/user/<uid>`. Devices keep their `/dev` paths. Nothing
 is installed on the host besides the quadlet links.

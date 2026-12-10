@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Install Homebrew for the login user. Runs at boot via
-# mybox-homebrew.service until it has succeeded once.
+# Install Homebrew for the login user, then the tools in
+# /usr/share/mybox/Brewfile. Runs at boot via mybox-homebrew.service until
+# both have succeeded once.
 #
 # Not baked into the image: the prefix lives under /home, which is a
 # bind from the host and hides anything the image puts there, and it must
@@ -33,21 +34,37 @@ home=$(echo "$entry" | cut -d: -f6)
 gid=$(id -g "$name")
 
 prefix=/home/linuxbrew/.linuxbrew
-[ -x "$prefix/bin/brew" ] && exit 0
-
-install -d -m 0755 -o "$uid" -g "$gid" /home/linuxbrew "$prefix"
-rm -rf "$prefix/Homebrew"
+brewfile=/usr/share/mybox/Brewfile
+# The bundle marker is the box's, not Homebrew's: next to the other
+# first-boot markers, so nothing is added to the prefix.
+bundled=/var/lib/mybox/.marks/homebrew-bundle.done
 
 as_user() {
     runuser -u "$name" -- env HOME="$home" HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1 "$@"
 }
-brew="$prefix/Homebrew/bin/brew"
 
-as_user git clone --quiet https://github.com/Homebrew/brew "$prefix/Homebrew"
-as_user "$brew" update --force --quiet
-# The portable Ruby tarball update just unpacked; the formula index in
-# the cache stays, every install needs it.
-as_user "$brew" cleanup --prune=all -s >/dev/null || true
-as_user mkdir -p "$prefix/bin"
-as_user ln -sfn ../Homebrew/bin/brew "$prefix/bin/brew"
-echo "homebrew-setup: $(as_user "$prefix/bin/brew" --version | head -1) installed for $name"
+if [ ! -x "$prefix/bin/brew" ]; then
+    install -d -m 0755 -o "$uid" -g "$gid" /home/linuxbrew "$prefix"
+    rm -rf "$prefix/Homebrew"
+    brew="$prefix/Homebrew/bin/brew"
+
+    as_user git clone --quiet https://github.com/Homebrew/brew "$prefix/Homebrew"
+    as_user "$brew" update --force --quiet
+    # The portable Ruby tarball update just unpacked; the formula index in
+    # the cache stays, every install needs it.
+    as_user "$brew" cleanup --prune=all -s >/dev/null || true
+    as_user mkdir -p "$prefix/bin"
+    as_user ln -sfn ../Homebrew/bin/brew "$prefix/bin/brew"
+    echo "homebrew-setup: $(as_user "$prefix/bin/brew" --version | head -1) installed for $name"
+fi
+
+# The bundle has its own marker, written only when every formula
+# installed: a failed or partial run is retried next boot, where bundle
+# skips what is already there. Never again after that, so a tool the user
+# uninstalled stays uninstalled.
+if [ ! -e "$bundled" ]; then
+    as_user env HOMEBREW_NO_AUTO_UPDATE=1 "$prefix/bin/brew" bundle install --file "$brewfile"
+    mkdir -p "${bundled%/*}"
+    touch "$bundled"
+    echo "homebrew-setup: $brewfile installed for $name"
+fi

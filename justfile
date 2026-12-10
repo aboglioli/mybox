@@ -31,7 +31,7 @@ mybox_username := env_var_or_default("MYBOX_USERNAME", "user")
 # user manager. Add 10-gui for a desktop box, which then runs only with your
 # graphical session.
 # Persistence is NOT here — it is part of mybox@.container itself.
-mybox_dropins := env_var_or_default("MYBOX_DROPINS", "01-boot 05-user 20-gpu 30-nvidia 85-publish-ssh")
+mybox_dropins := env_var_or_default("MYBOX_DROPINS", "01-boot 05-user 20-gpu 30-nvidia 85-ports")
 
 config_dir := env_var_or_default("XDG_CONFIG_HOME", env_var("HOME") / ".config")
 quadlet_dir := config_dir / "containers/systemd"
@@ -83,21 +83,24 @@ install name=mybox_name *dropins:
     mkdir -p "$DIR"
     ln -sfn "$SRC/mybox@.container" "$QD/mybox@.container"
     ln -sfn mybox@.container "$QD/mybox@$NAME.container"
+    # Only links are ours. A real file is the user's, even under a shipped
+    # name: it replaces that drop-in and is never overwritten or removed.
     for d in $LIST; do
-      ln -sfn "$SRC/container/$d.conf" "$DIR/$d.conf"
+      f="$DIR/$d.conf"
+      if [[ -f "$f" && ! -L "$f" ]]; then
+        echo "    keeping local $d.conf"; continue
+      fi
+      ln -sfn "$SRC/container/$d.conf" "$f"
     done
-    # Declarative: drop what is no longer in LIST. "Ours" is decided by
-    # name — hand-written local drop-ins have no counterpart in container/
-    # and are left alone. A dangling link always goes: its drop-in was
-    # deleted from the repo, and quadlet fails on every reload while the
-    # link remains.
+    # Declarative: drop links that are no longer in LIST. A dangling link
+    # always goes: its drop-in was deleted from the repo, and quadlet fails
+    # on every reload while the link remains.
     for f in "$DIR"/*.conf; do
-      [[ -e "$f" || -L "$f" ]] || continue
+      [[ -L "$f" ]] || continue
       b=$(basename "$f" .conf)
-      if [[ -L "$f" && ! -e "$f" ]]; then
+      if [[ ! -e "$f" ]]; then
         echo "    removing deleted drop-in: $b"; rm -f "$f"; continue
       fi
-      [[ -f "$SRC/container/$b.conf" ]] || continue
       grep -qw -- "$b" <<<"$LIST" || { echo "    removing stale drop-in: $b"; rm -f "$f"; }
     done
     systemctl --user daemon-reload
@@ -105,9 +108,9 @@ install name=mybox_name *dropins:
     echo "    drop-ins: $LIST"
     echo "    start:    just start $NAME"
 
-# Repoints every installed link at this checkout (and turns copies from
-# older installs into links), keeping which drop-ins each box selects.
-# Links to drop-ins deleted from the repo are removed.
+# Repoints every installed link at this checkout, keeping which drop-ins
+# each box selects. Links to drop-ins deleted from the repo are removed;
+# real files are the user's and stay as they are.
 #
 # Relink the template and every box's drop-ins, then daemon-reload.
 sync:
@@ -118,11 +121,11 @@ sync:
       { echo "ERROR: mybox is not installed — run: just install" >&2; exit 1; }
     ln -sfn "$SRC/mybox@.container" "$QD/mybox@.container"
     for f in "$QD"/mybox@*.container.d/*.conf; do
-      [[ -e "$f" || -L "$f" ]] || continue
+      [[ -L "$f" ]] || continue
       b=$(basename "$f" .conf)
       if [[ -f "$SRC/container/$b.conf" ]]; then
         ln -sfn "$SRC/container/$b.conf" "$f"
-      elif [[ -L "$f" && ! -e "$f" ]]; then
+      elif [[ ! -e "$f" ]]; then
         echo "removing deleted drop-in: ${f#"$QD"/}"; rm -f "$f"
       fi
     done

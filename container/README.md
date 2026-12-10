@@ -27,7 +27,7 @@ A throwaway box is just another name, `just install test` →
 | `40-virt.conf` | `/dev/kvm`, `/dev/vhost-net` and the virt variant image (`just build-variant virt`) |
 | `50-ssh-keys.conf` | host `~/.ssh` read-only at `/mnt/host/ssh`, so ssh and git in the box use your keys |
 | `60-shared-folder.conf` | host `/mnt/shared` at `/mnt/host/shared` |
-| `85-publish-ssh.conf` | expose the box's sshd at `<host>:2222` |
+| `85-ports.conf` | the ports the host publishes — the box's sshd at `<host>:2222`; replace it with a local file of the same name for your own |
 
 ## Usage
 

@@ -172,6 +172,7 @@ jobs:
               grep -q -- "-v %t/wayland-1:/mnt/host/gui/wayland-1 " /tmp/full
               grep -q -- "-v %h/.ssh:/mnt/host/ssh:ro " /tmp/full
               grep -q -- "--device nvidia.com/gpu=all" /tmp/full
+              grep -q -- "-v /run/udev:/run/udev:ro" /tmp/full
               ! grep -q "^WantedBy=" /tmp/bare
               ! grep -q -- "/mnt/host/" /tmp/bare
               ! grep -q -- "--device nvidia.com/gpu=all" /tmp/bare

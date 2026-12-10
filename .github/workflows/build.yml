@@ -104,6 +104,11 @@ jobs:
             echo "int main(void){return 0;}" | gcc -x c -o /tmp/probe -
             grep -q archive.archlinux.org /etc/pacman.d/mirrorlist
 
+            # gpg prompts in the terminal: only the curses and tty
+            # pinentry frontends exist, and both load.
+            test "$(ls /usr/bin/pinentry-* | xargs -n1 basename | sort | tr "\n" " ")" = "pinentry-curses pinentry-tty "
+            for b in /usr/bin/pinentry-*; do ! ldd "$b" | grep -q "not found"; done
+
             # sysusers ran at build time, so declared accounts exist in
             # the /etc that every box overlays.
             getent passwd qemu >/dev/null

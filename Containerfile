@@ -86,6 +86,18 @@ RUN locale-gen
 ENV LANG=en_US.UTF-8 \
     LC_ALL=en_US.UTF-8
 
+# gpg asks for passphrases in the terminal: curses and tty only. A box can
+# run headless, and a terminal prompt works the same over ssh, `just enter`
+# or a desktop terminal. Arch's pinentry also ships Qt, GNOME, GTK and
+# Emacs frontends; Qt and GNOME even lack their libraries here and die at
+# load. A dispatcher that picks the first graphical pinentry-* on disk
+# lands on them and gpg fails with "No pinentry". With only the terminal
+# ones present, every dispatcher (Arch's /usr/bin/pinentry included) ends
+# up there. NoExtract keeps a later reinstall from bringing them back.
+RUN set -- qt gnome3 gtk emacs && \
+    for f in "$@"; do rm /usr/bin/pinentry-$f; done && \
+    echo "NoExtract = $(printf 'usr/bin/pinentry-%s ' "$@")" >> /etc/pacman.conf
+
 # Rootless-podman prereq (xattrs survive podman build).
 RUN setcap cap_setuid+ep /usr/bin/newuidmap && \
     setcap cap_setgid+ep /usr/bin/newgidmap

@@ -48,6 +48,8 @@ jobs:
           podman build \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --label "org.opencontainers.image.version=${GITHUB_REF_NAME}" \
+            --build-arg "MYBOX_VERSION=${GITHUB_REF_NAME}" \
+            --build-arg "MYBOX_REVISION=${GITHUB_SHA}" \
             -t "$IMAGE:latest" .
 
       - name: Smoke test
@@ -63,6 +65,11 @@ jobs:
             # is missing or not executable the container cannot boot at
             # all, and /.mybox is where every overlay upper is expected.
             test -x /usr/libexec/mybox/preinit
+
+            # The build is readable from inside the box.
+            grep -q "^IMAGE_ID=mybox$" /etc/os-release
+            grep -q "^IMAGE_VERSION=." /etc/os-release
+            mybox version
             test -d /.mybox
 
             # Enablement is baked at build time, so its absence is a

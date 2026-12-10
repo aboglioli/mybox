@@ -634,6 +634,7 @@ justfile. Slot convention: 00-49 shipped, 50-99 local additions.
 
 | Recipe | What it does |
 |---|---|
+| `version` | the mybox release and commit this box runs (also `IMAGE_VERSION` in `/etc/os-release`) |
 | `list` | what this box changed in `/etc`, by path — `changed` from the upper's files, `deleted` from its whiteouts |
 | `diff` | the same question with content, compared against the overlay's real lower |
 | `reset <path>` | stop overriding one `/etc` path so it follows the image again (restart to apply) |

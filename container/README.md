@@ -26,7 +26,7 @@ A throwaway box is just another name, `just install test` →
 | `30-nvidia.conf` | `AddDevice=nvidia.com/gpu=all` via CDI — device nodes and host userland, nothing installed inside |
 | `40-virt.conf` | `/dev/kvm`, `/dev/vhost-net` and the virt variant image (`just build-variant virt`) |
 | `50-ssh-keys.conf` | host `~/.ssh` read-only at `/mnt/host/ssh`, so ssh and git in the box use your keys |
-| `60-shared-folder.conf` | host `/mnt/shared` at `/mnt/host/shared` |
+| `60-shared-folder.conf` | the account's `~/shared` at `/mnt/host/shared`, created if missing |
 | `85-ports.conf` | the ports the host publishes — the box's sshd at `<host>:2222`; replace it with a local file of the same name for your own |
 
 ## Usage

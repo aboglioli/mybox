@@ -41,7 +41,10 @@ default:
 
 # Build the base image into your rootless store.
 build:
-    podman build -t "{{mybox_image}}" "{{mybox_dir}}"
+    podman build \
+      --build-arg MYBOX_VERSION="local-$(git -C "{{mybox_dir}}" describe --tags --always --dirty)" \
+      --build-arg MYBOX_REVISION="$(git -C "{{mybox_dir}}" rev-parse HEAD)" \
+      -t "{{mybox_image}}" "{{mybox_dir}}"
 
 # Build variants/<variant> on top of the base, as localhost/mybox-<variant>:local.
 build-variant variant:

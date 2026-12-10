@@ -180,6 +180,17 @@ RUN mkdir -p /var/roothome && \
 RUN mv /var/lib/pacman /usr/lib/pacman && \
     ln -s ../../usr/lib/pacman /var/lib/pacman
 
+# Which mybox build this is, readable from inside the box: os-release's
+# own IMAGE_ID / IMAGE_VERSION fields, plus the commit. CI passes the
+# release tag; a local `just build` passes git describe. Late in the file,
+# so a new version rebuilds nothing but this and the factory snapshot.
+ARG MYBOX_VERSION=dev
+ARG MYBOX_REVISION=unknown
+RUN f=$(readlink -f /etc/os-release) && \
+    sed -i '/^IMAGE_ID=/d; /^IMAGE_VERSION=/d; /^MYBOX_REVISION=/d' "$f" && \
+    printf 'IMAGE_ID=mybox\nIMAGE_VERSION=%s\nMYBOX_REVISION=%s\n' \
+        "$MYBOX_VERSION" "$MYBOX_REVISION" >> "$f"
+
 # Freeze /etc and /var as factory trees. rm first: Arch's `filesystem`
 # package ships a skeleton /usr/share/factory/etc — cp'ing onto it would
 # nest our tree and the seeds would deliver the broken skeleton.

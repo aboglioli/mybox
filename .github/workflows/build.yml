@@ -87,7 +87,7 @@ jobs:
             done
             test -e /usr/lib/dri/iHD_drv_video.so
             test -e /usr/lib/dri/radeonsi_drv_video.so
-            command -v prime-run vulkaninfo vkcube glxinfo glxgears vainfo nvtop >/dev/null
+            command -v prime-run vulkaninfo vkcube glxinfo glxgears vainfo >/dev/null
 
             # The NVIDIA userland comes from the host through CDI, matched
             # to its kernel module. A copy in the image would be the wrong
@@ -98,9 +98,13 @@ jobs:
             test -x /usr/libexec/mybox/homebrew-setup
 
             # /usr is read-only at run time, so everything a user compiles
-            # or runs with must already be in the image: the toolchain,
-            # mise, and the pinned archive snapshot variants install from.
-            command -v gcc g++ make pkgconf mise >/dev/null
+            # with must already be in the image: the toolchain, and the
+            # pinned archive snapshot variants install from.
+            command -v gcc g++ make pkgconf >/dev/null
+
+            # CLI and dev tools come from Homebrew, not the image.
+            test -f /usr/share/mybox/Brewfile
+            for p in mise zellij atuin btop nvtop; do ! pacman -Q "$p" 2>/dev/null; done
             echo "int main(void){return 0;}" | gcc -x c -o /tmp/probe -
             grep -q archive.archlinux.org /etc/pacman.d/mirrorlist
 

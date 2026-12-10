@@ -16,7 +16,7 @@ It is intended to feel like a small user OS, not an app container:
 a read-only `/usr`, real login sessions, SSH, background services, rootless and rootful
 podman inside, Flatpak, the GPU through CDI with nothing installed
 inside, KVM. Apps beyond the base come from Flatpak, Homebrew or mise
-inside the box; system packages come from an image built `FROM` this one.
+inside the box, and the CLI and dev tools from a Brewfile on first boot; system packages come from an image built `FROM` this one.
 
 ```
 mybox/
@@ -365,7 +365,7 @@ that directory instead of patching the script (see its `README`).
 | What | Where |
 |---|---|
 | CLI and TUI tools | Homebrew, in `/home` |
-| language runtimes, developer CLIs | mise (in the image), installs into `/home` |
+| language runtimes, developer CLIs | mise (from Homebrew), installs into `/home` |
 | GUI apps | Flatpak |
 | services | nested quadlets or user units |
 | system packages | a variant image |
@@ -424,6 +424,17 @@ clone of the brew repository, `brew update` for the latest release and
 its portable Ruby, and a cleanup of the downloaded tarball. It takes a
 minute or two, does not hold up the boot, and retries on the next boot
 if it fails. Once `bin/brew` exists the unit skips itself.
+
+Right after, it installs the CLI and dev tools listed in
+`/usr/share/mybox/Brewfile` (`brew bundle`), so the image ships only what
+the box itself needs and the tools come at Homebrew's newer versions.
+That also happens once: a failed or partial run retries next boot, and
+after a complete one the tools are yours to upgrade or remove. A box that
+already had Homebrew installs the bundle at its next boot. To pick up what
+a newer image adds to the Brewfile, run
+`brew bundle install --file /usr/share/mybox/Brewfile`. Shell integration
+(mise activation, prompt, history) belongs to your dotfiles; the image
+only puts `brew shellenv` in the session.
 
 Homebrew keeps the download of every installed version, and its own
 cleanup never removes those. The box does not clean it: that is the job
@@ -513,8 +524,8 @@ the other GPU:
 Proton, DXVK and most Vulkan games pick the discrete GPU on their own; in
 Steam, `prime-run %command%` forces it. `vulkaninfo --summary`,
 `glxinfo -B` and `vainfo` show what an app would get, `vkcube` and
-`glxgears` render a test window, and `nvtop` shows which processes use
-each GPU.
+`glxgears` render a test window, and `nvtop` (from the Brewfile) shows
+which processes use each GPU.
 
 ## Games
 

@@ -21,8 +21,13 @@ FROM docker.io/library/archlinux:base-20261206.0.635019
 ARG ARCH_SNAPSHOT=2026/12/06
 
 # systemd is already in archlinux:base; --needed makes it a no-op.
-# Groups: service stack / shell+scm / modern cli / nested podman /
-# flatpak / GPU drivers / X11 on wayland / extras.
+# Groups: service stack / shell+scm / base cli / nested podman /
+# flatpak / GPU drivers / X11 on wayland / toolchain.
+# Only what the box itself runs, and what must work before Homebrew does:
+# the login shell, git and curl for the Homebrew install, just for the
+# mybox CLI, neovim and tmux as fallbacks, rsync for copies from other
+# hosts (their non-login ssh has no Homebrew in PATH). The CLI and dev
+# tools come from Homebrew on first boot, see system/usr/share/mybox/Brewfile.
 # libglvnd + vulkan-icd-loader are the dispatch layers the GPU's vendor
 # libraries plug into. NVIDIA's proprietary userland must match the host
 # kernel module, so CDI injects the host's own and the image ships none.
@@ -31,7 +36,7 @@ ARG ARCH_SNAPSHOT=2026/12/06
 # decode), the Vulkan drivers, and the Intel VA-API drivers (iHD for
 # Broadwell and newer, i965 for older). vulkan-tools / mesa-utils /
 # libva-utils show which GPU an app gets (vkcube, glxgears, vulkaninfo,
-# vainfo) and nvtop shows per-process GPU use on any vendor; prime-run is our own script
+# vainfo); prime-run is our own script
 # (system/usr/local/bin), since Arch's nvidia-prime pulls in nvidia-utils. xorg-xwayland + xwayland-satellite
 # give X11 apps (Steam's client among them) a DISPLAY on the host's
 # compositor; mybox-xwayland.service starts them when it is there.
@@ -51,8 +56,7 @@ RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/
     pacman -S  --noconfirm --needed \
         systemd polkit dbus-broker openssh sudo \
         fish git just curl \
-        eza bat ripgrep fzf fd zoxide starship \
-        btop ncdu jq tree tmux neovim \
+        jq tmux neovim \
         rsync unzip diffutils \
         podman crun fuse-overlayfs passt \
         netavark aardvark-dns \
@@ -61,9 +65,8 @@ RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/
         libglvnd vulkan-icd-loader mesa \
         vulkan-intel vulkan-radeon vulkan-nouveau \
         intel-media-driver libva-intel-driver \
-        vulkan-tools mesa-utils libva-utils nvtop \
-        age atuin dust lazygit zellij diffnav \
-        base-devel mise && \
+        vulkan-tools mesa-utils libva-utils \
+        base-devel && \
     pacman -Scc --noconfirm && \
     rm -rf /var/cache/pacman/pkg/* /var/log/* /tmp/* \
            /usr/share/doc /usr/share/info && \

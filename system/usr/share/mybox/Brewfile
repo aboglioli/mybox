@@ -1,0 +1,29 @@
+# CLI and dev tools for the box's login user. mybox-homebrew.service
+# installs them on the first boot, right after Homebrew itself, and again
+# on any later boot until one run has installed all of them.
+#
+# Installed once, then yours: upgrade, add or remove them with brew as
+# usual. To install what a newer image adds here:
+#
+#   brew bundle install --file /usr/share/mybox/Brewfile
+
+brew "age"
+brew "atuin"
+brew "bat"
+brew "btop"
+brew "diffnav"
+brew "dust"
+brew "eza"
+brew "fd"
+brew "fzf"
+brew "lazygit"
+brew "mise"
+brew "nvtop"
+brew "ripgrep"
+brew "starship"
+brew "tree-sitter-cli"
+brew "tuios"
+brew "zoxide"
+
+# On demand.
+# brew "ncdu"

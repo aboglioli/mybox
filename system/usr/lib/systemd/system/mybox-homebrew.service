@@ -1,18 +1,21 @@
-# Install Homebrew for the login user on the box's first boot (see
-# /usr/libexec/mybox/homebrew-setup). Once it succeeds, bin/brew exists
-# in the persistent /home and the condition skips every later boot.
+# Install Homebrew and the Brewfile's tools for the login user on the box's
+# first boot (see /usr/libexec/mybox/homebrew-setup). Once both succeeded,
+# bin/brew (in the persistent /home) and the bundle marker (in the
+# persistent /var) exist and the conditions skip every later boot. `|`
+# makes either missing one enough.
 #
 # Type=exec, not oneshot: a first install takes a minute or two, and a
 # oneshot would hold multi-user.target (and `is-system-running`) until it
 # finished. `-` because an offline boot must not mark the system
 # degraded; it simply tries again next boot.
 [Unit]
-Description=Install Homebrew for the login user
+Description=Install Homebrew and its tools for the login user
 Documentation=https://github.com/aboglioli/mybox/blob/main/README.md
 After=mybox-user-setup.service network-online.target
 Wants=network-online.target
 Requires=mybox-user-setup.service
-ConditionPathExists=!/home/linuxbrew/.linuxbrew/bin/brew
+ConditionPathExists=|!/home/linuxbrew/.linuxbrew/bin/brew
+ConditionPathExists=|!/var/lib/mybox/.marks/homebrew-bundle.done
 
 [Service]
 Type=exec

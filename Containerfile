@@ -22,11 +22,17 @@ ARG ARCH_SNAPSHOT=2026/12/06
 
 # systemd is already in archlinux:base; --needed makes it a no-op.
 # Groups: service stack / shell+scm / modern cli / nested podman /
-# flatpak / GPU dispatch / X11 on wayland / extras.
+# flatpak / GPU drivers / X11 on wayland / extras.
 # libglvnd + vulkan-icd-loader are the dispatch layers the GPU's vendor
-# libraries plug into: CDI injects NVIDIA's (libGLX_nvidia, the Vulkan
-# ICD) from the host, mesa covers Intel/AMD, and without the loaders
-# neither is reachable from any app. xorg-xwayland + xwayland-satellite
+# libraries plug into. NVIDIA's proprietary userland must match the host
+# kernel module, so CDI injects the host's own and the image ships none.
+# Intel, AMD and nouveau talk to a stable kernel interface instead, so
+# their userland lives here, for any host: mesa (OpenGL, AMD video
+# decode), the Vulkan drivers, and the Intel VA-API drivers (iHD for
+# Broadwell and newer, i965 for older). vulkan-tools / mesa-utils /
+# libva-utils show which GPU an app gets (vkcube, glxgears, vulkaninfo,
+# vainfo) and nvtop shows per-process GPU use on any vendor; prime-run is our own script
+# (system/usr/local/bin), since Arch's nvidia-prime pulls in nvidia-utils. xorg-xwayland + xwayland-satellite
 # give X11 apps (Steam's client among them) a DISPLAY on the host's
 # compositor; mybox-xwayland.service starts them when it is there.
 # xdg-desktop-portal-gtk is the portal backend: without one, flatpak apps
@@ -53,6 +59,9 @@ RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/
         flatpak xdg-utils xdg-desktop-portal-gtk at-spi2-core \
         xorg-xwayland xwayland-satellite \
         libglvnd vulkan-icd-loader mesa \
+        vulkan-intel vulkan-radeon vulkan-nouveau \
+        intel-media-driver libva-intel-driver \
+        vulkan-tools mesa-utils libva-utils nvtop \
         age atuin dust lazygit zellij diffnav \
         base-devel mise && \
     pacman -Scc --noconfirm && \
@@ -70,7 +79,7 @@ COPY system/usr /usr
 RUN chmod +x /usr/libexec/mybox/flatpak-setup /usr/libexec/mybox/link-gui-sockets \
              /usr/libexec/mybox/preinit /usr/libexec/mybox/user-setup \
              /usr/libexec/mybox/homebrew-setup \
-             /usr/local/bin/mybox && \
+             /usr/local/bin/mybox /usr/local/bin/prime-run && \
     mkdir -p /.mybox
 
 RUN locale-gen

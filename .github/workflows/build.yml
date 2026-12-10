@@ -72,6 +72,20 @@ jobs:
             test -x /usr/bin/xwayland-satellite
             test -e /usr/share/xdg-desktop-portal/portals/gtk.portal
             test -e /usr/share/xdg-desktop-portal/portals.conf
+
+            # Mesa userland for every non-NVIDIA GPU, and the tools that
+            # show which GPU an app gets.
+            for icd in intel radeon nouveau; do
+              test -e /usr/share/vulkan/icd.d/${icd}_icd.json
+            done
+            test -e /usr/lib/dri/iHD_drv_video.so
+            test -e /usr/lib/dri/radeonsi_drv_video.so
+            command -v prime-run vulkaninfo vkcube glxinfo glxgears vainfo nvtop >/dev/null
+
+            # The NVIDIA userland comes from the host through CDI, matched
+            # to its kernel module. A copy in the image would be the wrong
+            # version on every host.
+            ! pacman -Q nvidia-utils 2>/dev/null
             test -L /usr/share/factory/etc/systemd/system/multi-user.target.wants/mybox-user-setup.service
             test -L /usr/share/factory/etc/systemd/system/multi-user.target.wants/mybox-homebrew.service
             test -x /usr/libexec/mybox/homebrew-setup

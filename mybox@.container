@@ -134,7 +134,7 @@ AddDevice=/dev/fuse
 AddDevice=/dev/net/tun
 
 # pasta: the box shares the host's addresses and reaches everything the
-# owning account can; inbound only through PublishPort= (85-publish-ssh).
+# owning account can; inbound only through PublishPort= (85-ports).
 # Rootless cannot put the box on the LAN with its own address — no
 # macvlan, no host bridge.
 Network=pasta

@@ -179,15 +179,19 @@ just install games 01-boot 20-gpu 30-nvidia    # explicit set, no desktop
 just start games && just enter games
 ```
 
-Only one box can publish SSH on host port 2222. Leave `85-publish-ssh`
-out of the others, and give one its own port with a local drop-in. A
-name that is not in `container/` is never touched by `just install`:
+`85-ports` publishes the box's sshd on host port 2222, and a host port
+belongs to one box at a time. For another box, or any port of your own,
+replace the link with a real file of the same name. `just install` and
+`just sync` only manage links, so a real file is never overwritten:
 
 ```bash
-just install dev 01-boot 05-user 10-gui 20-gpu 30-nvidia
-printf '[Container]\nPublishPort=2223:2222\n' \
-  > ~/.config/containers/systemd/mybox@dev.container.d/86-ssh-port.conf
+D=~/.config/containers/systemd/mybox@dev.container.d
+rm "$D/85-ports.conf"
+printf '[Container]\nPublishPort=2223:2222\nPublishPort=127.0.0.1:8080:8080\n' \
+  > "$D/85-ports.conf"
 ```
+
+The same holds for any drop-in: a real file under its name is yours.
 
 Host prereqs: rootless podman with a subuid/subgid range of at least
 200000 for your account (nested podman inside needs 165536 of them), and
@@ -207,7 +211,8 @@ edit there is live at the next `just restart`. Install from the checkout
 you keep: deleting it (a worktree, say) leaves dangling units, and
 switching its branch changes the box at its next restart. Editing an
 installed drop-in edits the repo file; keep host-local settings in a
-drop-in of your own name, as with the SSH port above.
+drop-in of your own name, or in a real file that replaces a shipped one,
+as with the ports above.
 | `just status` | unit + container state of every box |
 | `just logs [name]` | follow the box's journal |
 | `just enter [name] [user]` | login shell (`podman exec` + `runuser -l`): the account's shell, in its home, with `SHELL` set and your terminal's `TERM`/`COLORTERM` (truecolor) |
@@ -272,7 +277,7 @@ Q=~/.config/containers/systemd
 mkdir -p $Q/mybox@mybox.container.d
 ln -s "$PWD/mybox@.container" $Q/
 ln -s mybox@.container $Q/mybox@mybox.container
-for d in 01-boot 10-gui 20-gpu 30-nvidia 85-publish-ssh; do
+for d in 01-boot 10-gui 20-gpu 30-nvidia 85-ports; do
   ln -s "$PWD/container/$d.conf" $Q/mybox@mybox.container.d/
 done
 systemctl --user daemon-reload
@@ -340,7 +345,7 @@ Volume=/srv/users/%U/%i/authorized_keys:/etc/ssh/authorized_keys.d/<user>:ro
 ```
 
 sshd listens on **port 2222**, published on the host by
-`85-publish-ssh.conf`. Auth is
+`85-ports.conf`. Auth is
 pubkey-only; the runtime user has an empty password (console/`podman
 exec` entry only) and NOPASSWD sudo.
 
@@ -439,8 +444,9 @@ journalctl -u mybox-homebrew        # inside the box: how the install went
 
 `Network=pasta`: the box shares the host's addresses and reaches whatever
 the owning account can. Inbound is through `PublishPort=` —
-`85-publish-ssh.conf` maps the box's sshd to `<host>:2222`; copy its
-shape for anything else you serve.
+`85-ports.conf` holds every published port: the box's sshd at
+`<host>:2222` by default, plus whatever else you serve, in a local file
+of the same name (see its comment for the formats).
 
 Rootless cannot give the box its own LAN address: no macvlan, no port on
 the host's bridge, no static IP or MAC. The `.network` files and the

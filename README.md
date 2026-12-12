@@ -322,8 +322,10 @@ so leave `10-gui` out of a box that must outlive it.
 ## Runtime user
 
 The image bakes NO user. `mybox-user-setup.service` creates one at boot
-from env — with no env at all you still get a default user
-(`user` / 1000 / 1000 / fish). Keep uid 1000: keep-id maps exactly that
+from env — with no env at all you get a user named like the host account
+that owns the box (the quadlet passes it as `MYBOX_HOST_USER`), with
+1000 / 1000 / fish. A host name the box cannot use (not a valid login
+name, or already a system account of the image) falls back to `user`. Keep uid 1000: keep-id maps exactly that
 box uid to the owning host account, whatever its own uid is.
 
 ```

@@ -10,7 +10,8 @@
 # Configuration comes from the container environment (systemd PID 1
 # inherits podman's env block and propagates it to units):
 #
-#   MYBOX_USER    login name          default: user
+#   MYBOX_USER    login name          default: the host account's name
+#                                     (MYBOX_HOST_USER), else user
 #   MYBOX_UID     numeric uid         default: 1000
 #   MYBOX_GID     numeric gid         default: 1000
 #   MYBOX_SHELL   login shell         default: /usr/bin/fish
@@ -32,7 +33,7 @@ while IFS='=' read -r -d '' k v; do
     case "$k" in MYBOX_*) [ -n "${!k:-}" ] || export "$k=$v" ;; esac
 done < /proc/1/environ
 
-name="${MYBOX_USER:-user}"
+name="${MYBOX_USER:-${MYBOX_HOST_USER:-user}}"
 uid="${MYBOX_UID:-1000}"
 gid="${MYBOX_GID:-1000}"
 shell="${MYBOX_SHELL:-/usr/bin/fish}"
@@ -48,6 +49,16 @@ base_groups=(wheel video render input audio kvm libvirt)
 # BEFORE the user-exists guard — /srv may be a fresh bind even when
 # the user record already persists in /etc.
 install -d -m 0755 -o "$uid" -g "$gid" "/srv/users/$uid"
+
+# A host name the box cannot use (not a valid login name, or already a
+# system account of the image) falls back to the plain default.
+if [ -z "${MYBOX_USER:-}" ] && [ -n "${MYBOX_HOST_USER:-}" ]; then
+    owner=$(getent passwd "$name" 2>/dev/null | cut -d: -f3 || true)
+    if ! [[ "$name" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { [ -n "$owner" ] && [ "$owner" != "$uid" ]; }; then
+        echo "user-setup: host user '${name}' is not usable here, using 'user'" >&2
+        name=user
+    fi
+fi
 
 if ! getent passwd "$name" >/dev/null 2>&1; then
     # NO pipeline into cut: getent exits 2 on an unused uid, and under

@@ -23,9 +23,9 @@ mybox_image := env_var_or_default("MYBOX_IMAGE", "ghcr.io/aboglioli/mybox:latest
 # Default box name for every recipe that takes one.
 mybox_name := env_var_or_default("MYBOX_NAME", "mybox")
 
-# Default user for `enter` / `login` (created at boot by
-# mybox-user-setup.service from MYBOX_* env).
-mybox_username := env_var_or_default("MYBOX_USERNAME", "user")
+# User for `enter` / `login`. Empty means the box's uid-1000 account,
+# resolved inside, so it follows whatever mybox-user-setup created.
+mybox_username := env_var_or_default("MYBOX_USERNAME", "")
 
 # Default drop-in set for `just install`: a box with the GPU, up with your
 # user manager. Add 10-gui for a desktop box, which then runs only with your
@@ -181,11 +181,11 @@ logs name=mybox_name:
 # Login shell as USER (podman exec + runuser -l: own shell, home, SHELL, your TERM).
 enter name=mybox_name user=mybox_username:
     podman exec -it -e TERM -e COLORTERM "{{name}}" sh -c \
-      'infocmp "$TERM" >/dev/null 2>&1 || export TERM=xterm-256color; exec runuser -l -w COLORTERM "$1"' \
+      'infocmp "$TERM" >/dev/null 2>&1 || export TERM=xterm-256color; exec runuser -l -w COLORTERM "${1:-$(getent passwd 1000 | cut -d: -f1)}"' \
       sh "{{user}}"
 
 # Full PAM/logind session as USER (login -f, empty-password user).
 login name=mybox_name user=mybox_username:
     podman exec -it -e TERM -e COLORTERM "{{name}}" sh -c \
-      'infocmp "$TERM" >/dev/null 2>&1 || export TERM=xterm-256color; exec login -f "$1"' \
+      'infocmp "$TERM" >/dev/null 2>&1 || export TERM=xterm-256color; exec login -f "${1:-$(getent passwd 1000 | cut -d: -f1)}"' \
       sh "{{user}}"

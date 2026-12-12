@@ -122,6 +122,9 @@ PidsLimit=-1
 # the login user's files are the owning account's files, and files box
 # root writes land in its subuid range, stable across recreations.
 EnvironmentFile=/srv/users/%U/%i/container.env
+# The owning account's name, as the default login name inside the box
+# (MYBOX_USER in container.env still wins).
+Environment=MYBOX_HOST_USER=%u
 Volume=/srv/users/%U/%i:/.mybox
 Volume=/srv/users/%U/%i/home:/home
 Volume=/srv/users/%U/%i/srv:/srv

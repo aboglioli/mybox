@@ -18,122 +18,42 @@ podman inside, Flatpak, the GPU through CDI with nothing installed
 inside, KVM. Apps beyond the base come from Flatpak, Homebrew or mise
 inside the box, and the CLI and dev tools from a Brewfile on first boot; system packages come from an image built `FROM` this one.
 
-```
-mybox/
-├── Containerfile                # base image (Arch Linux + systemd PID 1)
-├── justfile                     # build images + install/drive the quadlet
-├── mybox@.container             # rootless user quadlet template, one instance per box
-├── container.env.example        # MYBOX_* runtime config template
-├── variants/                    # images built FROM the base
-├── container/                   # quadlet drop-ins (see container/README.md)
-└── system/                      # image config tree (Containerfile COPY)
-    ├── etc/                     # → /etc (snapshotted to /usr/share/factory/etc)
-    └── usr/                     # → /usr (immutable at runtime)
-        ├── lib/systemd/         # units, presets, target drop-ins
-        ├── libexec/mybox/       # preinit (root assembly), user-setup, …
-        ├── local/bin/mybox      # in-container CLI dispatcher
-        └── share/mybox/
-            ├── just/            # in-container recipes
-            └── user-groups.d/   # extra groups for the runtime user
-```
+Repository layout, design rules and the reasoning behind them are in
+[AGENTS.md](AGENTS.md).
 
-## Root model
+## How it works
 
-Read-only image + writable state. `/usr` is the image's and cannot be
-written. `/etc` is an overlay of image-lower + host-upper, and the upper
-lives in a single host bind. `/usr/libexec/mybox/preinit` assembles it as
-PID 1 and then execs systemd. The container is disposable — quadlet
-removes and recreates it on every stop/restart/boot; nothing of value
-lives inside it.
+Read-only image plus writable state. `/usr` is the image's. `/etc` is an
+overlay of the image's `/etc` (lower) and a host-side upper; `/var`,
+`/opt`, `/home` and `/srv` are plain binds. All of it lives under one state
+bind, `/srv/users/<uid>/<name>`, mounted at `/.mybox`. A pre-init
+(`/usr/libexec/mybox/preinit`) assembles it as PID 1 and then execs systemd.
+The container is disposable: quadlet recreates it on every stop, restart and
+boot, and nothing of value lives inside it.
 
-| Host | In container | Mechanism |
-|---|---|---|
-| `/srv/users/<uid>/<name>` | `/.mybox` | the one state bind — holds the overlay upper and the binds. Never itself overlaid |
-| `/srv/users/<uid>/<name>/etc/diff` | `/etc` | overlay upper; **lower is the image's `/etc`** |
-| — | `/usr` | the image's, read-only (`ReadOnly=true`) |
-| `/srv/users/<uid>/<name>/var` | `/var` | **plain bind** — no image layer worth keeping |
-| `/srv/users/<uid>/<name>/opt` | `/opt` | **plain bind** — the image ships nothing here |
-| `/srv/users/<uid>/<name>/var/lib/containers` | `/var/lib/containers` | ordinary subdirectory of the `/var` bind |
-| `/srv/users/<uid>/<name>/var/lib/flatpak` | `/var/lib/flatpak` | ordinary subdirectory, same |
-| `/srv/users/<uid>/<name>/home` | `/home` | raw bind — user data, no image content to layer |
-| `/srv/users/<uid>/<name>/srv` | `/srv` | raw bind, empty by contract — nested-quadlet service data |
-| `/srv/users/<uid>/<name>/container.env` | env for PID 1 | optional `MYBOX_*` runtime config |
+Nothing is seeded, so a newer image's `/etc` changes reach an existing box:
 
-**Only `/etc` is an overlay.** It is the writable tree whose image content
-is worth layering under. `/var` and `/opt` are plain binds: the image
-ships almost nothing there, and `tmpfiles.d` rebuilds what matters on
-every boot.
+| On the box | After pulling a newer image |
+|---|---|
+| file you never touched | updated, it is served from the new lower |
+| file you edited | yours wins |
+| file only the new image ships | appears |
+| file you deleted | stays deleted |
 
-**Nothing is seeded.** The image tree *is* the lower, so an empty upper
-is already a complete `/etc` — 116 entries on first boot. The seed
-services and the host-side seed containers are gone, and so is their
-worst property: a newer image's `/etc` changes now reach an existing
-box instead of being frozen at whatever was copied once. Files you edit
-copy up and keep winning; files you never touched track the image.
-
-**Why one state bind.** The kernel refuses overlayfs as an upperdir, so
-the upper lives under a path that is never itself overlaid.
-
-**Why a pre-init and not a unit.** PID 1 reads `/etc` — machine-id,
-preset symlinks, masks — before any unit can run, so an `/etc` overlay
-mounted by a service is already too late. The pre-init mounts everything
-and `exec`s systemd, which keeps it PID 1. It is the initrd pattern
-without the initrd; podman still treats the container as a systemd one
-because `--systemd=always` is explicit.
-
-**Box root owns the trees, whoever created them.** The host account
-creates `home/` and `srv/` before the box exists (podman needs bind
-sources), and keep-id makes that account the box's login user. The
-pre-init therefore takes every tree directory and overlay upper for root
-before mounting it — otherwise `/var` would be the user's to write, an
-overlay root takes its upper's owner, and systemd-tmpfiles refuses every
-path below a user-owned `/var` as an unsafe transition, silently skipping
-`/var/lib/pacman`. Only the directories themselves; their contents were
-written from inside.
-
-Inside, `/root` symlinks to `/var/roothome`, and `/var/lib/pacman` to the
-image's `/usr/lib/pacman`, so `pacman -Q` describes exactly what runs. `/run`, `/tmp` and
-`/var/tmp` are tmpfs, wiped every start. The **journal is persistent**:
-podman puts a tmpfs at `/var/log/journal`, but the pre-init deliberately
-does not park it, so `/var` owns the path and the journal survives a
-restart — which is what you want when debugging why it restarted.
-
-**Tooling outside the container sees the IMAGE's `/etc`, not yours.** The
-overlays exist only inside the container's mount namespace, so anything
-resolving from the host side reads the pristine image tree. The one place
-that bites is `podman exec -u <name>`, which looks the name up in the
-image's `/etc/passwd` — where the runtime user deliberately does not
-exist — and fails with `unable to find user`. `podman exec -u 1000`
-works, and `just enter` resolves the name inside with `runuser`. Anything
-running *in* the container (sshd, login, su, systemd) is unaffected.
-
-**The pristine lower stays reachable.** Once the overlay is mounted its
-lower has no name left, so the pre-init publishes it read-only at
-`/run/mybox/lower/etc` first, so "what has this box changed?" is
-answerable from inside:
+Ask the box what it changed, and reset it without touching your data:
 
 ```bash
-mybox diff          # /etc versus its lower — user db, ssh host keys, …
-mybox list          # same question, paths only, no content comparison
+mybox list          # /etc paths this box overrides or deleted
+mybox diff          # the same, with content, against the image
+mybox reset <path>  # follow the image again for one path (restart to apply)
+mybox prune         # drop overrides that no longer override anything
 ```
 
-Use `mybox list`, not a bare `find /.mybox/etc/diff -type f`: a deleted
-image file leaves a **whiteout** (a character device 0:0, not a regular
-file), so `-type f` reports every deletion as "unchanged".
-
-Factory reset is non-destructive to data:
-`rm -rf /srv/users/<uid>/<name>/etc/diff` while stopped resets
-configuration and leaves `/home`, the flatpak apps and the container
-images alone. For a single path use `mybox reset <path>`, and
-`mybox prune` to drop overrides that have stopped overriding anything.
-
-**The pre-init fails the container rather than boot a degraded box.** A
-missing state bind, a tree that cannot be overlaid, or a bulk payload that
-cannot be bound are all fatal: each would leave a box that looks fine and
-silently loses every write to that tree at the next restart. The unit
-fails with the reason in `journalctl --user -u mybox@<name>`.
-Publishing the read-only lowers is the one exception — it only powers
-`mybox diff`, so it warns and carries on.
+A factory reset of configuration is `rm -rf /srv/users/<uid>/<name>/etc/diff`
+while the box is stopped; `/home`, flatpaks and container images stay. If the
+pre-init cannot assemble a tree it fails the unit rather than boot degraded;
+the reason is in `journalctl --user -u mybox@<name>`. Design details live in
+[AGENTS.md](AGENTS.md).
 
 ## Where things are mounted
 
@@ -312,12 +232,8 @@ session starts it. It stops when the session ends and restarts with the
 compositor. `just start` with no session does nothing and reports success.
 For a box with no desktop, leave `10-gui` out.
 
-The box depends on the session because a bound socket is pinned to the
-inode it had at container start, and the compositor creates a new wayland
-socket every time it starts. Tying the box's life to the session makes the
-mounted sockets always the live ones, with no host service to relink them.
-The cost is that anything running in a `10-gui` box ends with the session,
-so leave `10-gui` out of a box that must outlive it.
+Leave `10-gui` out of a box that must outlive your graphical session:
+anything running in a `10-gui` box ends with it.
 
 ## Runtime user
 
@@ -335,9 +251,7 @@ MYBOX_AUTHORIZED_KEYS      comma-separated ssh keys
 
 Set them in `/srv/users/<uid>/<name>/container.env`, which the quadlet loads and
 creates empty on first start — per instance, no wiring (see
-`container.env.example`). A `*.container.d` drop-in's `Environment=`
-overrides it, which is why the shipped `05-user.conf` keeps its lines
-commented. `MYBOX_AUTHORIZED_KEYS` is
+`container.env.example`). An `Environment=` in a drop-in overrides it. `MYBOX_AUTHORIZED_KEYS` is
 synced every boot to `/etc/ssh/authorized_keys.d/<user>`; sshd reads
 that alongside `~/.ssh/authorized_keys`. Local alternative — bind-mount
 a host file instead:
@@ -351,16 +265,9 @@ sshd listens on **port 2222**, published on the host by
 pubkey-only; the runtime user has an empty password (console/`podman
 exec` entry only) and NOPASSWD sudo.
 
-**Creation is one-shot, group binding is every boot.** The account is
-created once (and skipped when `MYBOX_UID` is already owned by someone
-else — group binding then retargets to the actual owner, so a renamed
-`MYBOX_USER` over a persistent `/etc` can never wedge the unit).
-Supplementary groups are re-applied on every start: `wheel video render
-input audio kvm libvirt` plus anything listed in
-`/usr/share/mybox/user-groups.d/*.conf`. That is what makes a box that moves to a
-variant image (libvirt, docker) reach its groups without a manual
-`usermod`. Variant images add their own groups by shipping a file in
-that directory instead of patching the script (see its `README`).
+The account is created once; its groups (`wheel video render input audio
+kvm libvirt`, plus any added by a variant image) are re-applied on every
+start.
 
 ## Adding software
 
@@ -462,8 +369,7 @@ the owning account can. Inbound is through `PublishPort=` —
 of the same name (see its comment for the formats).
 
 Rootless cannot give the box its own LAN address: no macvlan, no port on
-the host's bridge, no static IP or MAC. The `.network` files and the
-static-address drop-ins of the rootful layout are gone with it. DNS is
+the host's bridge, no static IP or MAC. DNS is
 baked into the image (resolved.conf.d + nsswitch `resolve`).
 
 ## GPU
@@ -505,9 +411,8 @@ network-namespace scoped.
 
 **Compositors inside the box** run as clients of the host's (gamescope,
 sway or niri nested in a window) or headless (`gamescope --backend
-headless`, for streaming). One that takes over the screen from a TTY is
-gone with the rootful layout: rootless cannot become DRM master or open
-virtual terminals.
+headless`, for streaming). One that takes over the screen from a TTY does
+not work: rootless cannot become DRM master or open virtual terminals.
 
 **Intel, AMD and nouveau** need no drop-in beyond `20-gpu`: their
 drivers talk to a stable kernel interface, so the image ships their
@@ -545,17 +450,9 @@ give Steam and Proton both halves. gamescope and MangoHud are Flatpak
 extensions too (`com.valvesoftware.Steam.Utility.gamescope`,
 `org.freedesktop.Platform.VulkanLayer.MangoHud`).
 
-**Not included: gamemode.** Rootless, the box's hard nice limit is 0 and
-only host root can raise it, so gamemode cannot renice anything, and the
-CPU governor it would set is host sysfs. Its limits.d entry also makes
-pam_limits fail every session of its group's members, which is why the
-base makes pam_limits optional (see Security posture).
-
-**A streaming server** (Sunshine or similar, streaming a compositor that
-runs inside the box) fits the isolated account. Not shipped yet: it
-needs `/dev/uinput`, which is root-only on the host and would have to be
-granted to that account by a udev rule — and a uinput device is
-host-global input.
+**Not included:** gamemode (rootless, the box cannot raise its nice limit)
+and a streaming server (it needs `/dev/uinput`, which is root-only on the
+host).
 
 ## Security posture
 
@@ -585,71 +482,11 @@ with every container.
 **Store note:** each account has its own rootless image store; the user
 quadlet reads its owner's. `just build` builds into it.
 
-**Moving from the rootful layout.** The old state under `/srv/<name>`
-is owned by root-namespace ids, and its `/etc`, `/usr` and `/var` are
-cheaper to rebuild than to re-own: copy `home/` (and `srv/`) to
-`/srv/users/<uid>/<name>/` owned by you, let the overlays start empty,
-re-pull nested images and flatpaks.
-
-## Rebasing: what a new image changes on an existing box
-
-`/usr` is simply the new image's. In `/etc`, the overlay with the image as
-the lower:
-
-| On the box | After pulling a newer image |
-|---|---|
-| file you never touched | **updated** — it is served from the new lower |
-| file you edited | yours wins; the edit copied it up and the upper shadows the image |
-| file only the new image ships | **appears** |
-| file you deleted | stays deleted — the whiteout in your upper shadows it |
-
-That is the property the old seeded-bind model could not offer: a
-populated `/etc` was never re-seeded, so newly enabled units, new
-`environment.d` drop-ins and edited defaults silently never arrived and
-had to be reconciled by hand after every rebase. Now only what you
-personally changed is pinned, and `mybox list`
-tells you exactly what that is.
-
-`ConditionNeedsUpdate=/etc` works again as a side effect — the `/usr`
-lower is newer than the upper's `.updated` stamp after a rebase, so
-`systemd-sysusers` and friends re-run on their own.
-
-The image still snapshots `/usr/share/factory/{etc,var}`: systemd's own
-`tmpfiles.d` copies from it, and it stays a useful reference to diff a
-box against. Nothing seeds from it any more.
-
-## Enabling units: plain `enable`, no target drop-ins
-
-mybox has no sysexts and no late-merged `/usr`, so units are enabled
-the ordinary way and nothing needs `Wants=`/`Upholds=` drop-ins to
-paper over a missing one:
-
-| What | Where it is enabled |
-|---|---|
-| system units | `50-mybox.preset` → `systemctl preset-all` at build → symlinks in the image's `/etc`, which is the overlay lower |
-| user units (all sessions) | `systemctl --global enable` at build → `/etc/systemd/user/…`, same snapshot |
-
-No exceptions and no bootstrap problem: the pre-init has already
-assembled `/etc` before PID 1 reads a single symlink, so an enable
-baked at build time is simply there on the first boot.
-
-**`Upholds=` is not a stronger `Wants=`** — it re-asserts "keep active"
-every time a unit goes inactive, so it busy-loops on `Type=oneshot` +
-`RemainAfterExit=no` and on **any unit with a failable `Condition*=`**
-(a skipped start counts as inactive). Not theoretical: in the sibling
-myosi project one mis-wired condition unit produced 27,380 restarts in
-4.8 h. It has a legitimate use — re-asserting a unit that arrives after
-the boot transaction is frozen, which is what a sysext merge does — and
-that is precisely the situation mybox does not have.
-
-Optional units belong to the variant that ships their package:
-`systemctl enable` at its build time puts the link in the image's `/etc`.
-
 ## In-container CLI
 
 `mybox` (baked at `/usr/local/bin/mybox`) scans
 `/usr/share/mybox/just/*.just` and execs `just` against a transient
-justfile. Slot convention: 00-49 shipped, 50-99 local additions.
+justfile. Put your own recipes in `*.just` files numbered 50-99.
 
 | Recipe | What it does |
 |---|---|

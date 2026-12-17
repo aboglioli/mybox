@@ -28,28 +28,26 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Lint shell scripts
-        # profile.d is in the list because it ships EXECUTED shell: an
-        # SC2155 there went unnoticed for exactly as long as the glob
-        # omitted it.
+      - name: Install the tools of the checks
+        # just is pinned: the recipes use attributes the runner's package
+        # predates. The sysctl lets an unprivileged user namespace create
+        # overlay whiteouts, which one test needs and the runner forbids.
+        env:
+          JUST_VERSION: 1.59.0
+          JUST_SHA256: 409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck
-          shopt -s globstar nullglob
-          for f in system/usr/libexec/mybox/* system/usr/local/bin/mybox \
-                   system/etc/profile.d/*.sh build/trim-root build/check-libraries \
-                   build/check-root tests/*.sh; do
-            [ -f "$f" ] || continue
-            shellcheck -S warning "$f"
-          done
+          archive=just-$JUST_VERSION-x86_64-unknown-linux-musl.tar.gz
+          curl -fsSL -o "$archive" "https://github.com/casey/just/releases/download/$JUST_VERSION/$archive"
+          echo "$JUST_SHA256  $archive" | sha256sum --check
+          sudo tar -xzf "$archive" -C /usr/local/bin just
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: Test the scripts
-        # Root for the tests that create overlay whiteouts: the runner does
-        # not let an unprivileged user namespace do it.
-        run: for test in tests/*.test.sh; do sudo "$test"; done
+      - name: Lint the scripts and run the tests
+        run: just check
 
       - name: Build image
-        # Revision/version labels answer "which commit built this image"
-        # straight from the registry (skopeo inspect / podman inspect).
+        # The labels answer "which commit built this image" from the registry.
         run: |
           podman build \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
@@ -58,161 +56,19 @@ jobs:
             --build-arg "MYBOX_REVISION=${GITHUB_SHA}" \
             -t "$IMAGE:latest" .
 
-      - name: Smoke test
-        run: |
-          podman run --rm "$IMAGE:latest" bash -ec '
-            /usr/lib/systemd/systemd --version
-            test -d /usr/share/factory/etc
-            test -d /usr/share/factory/var
-            test -x /usr/local/bin/mybox
-            test -x /usr/libexec/mybox/user-setup
-            for command in etc-list etc-reset etc-prune; do test -x /usr/libexec/mybox/$command; done
-
-            # PID 1 is the pre-init that assembles the root trees; if it
-            # is missing or not executable the container cannot boot at
-            # all, and /.mybox is where every overlay upper is expected.
-            test -x /usr/libexec/mybox/preinit
-
-            # The build is readable from inside the box.
-            grep -q "^IMAGE_ID=mybox$" /etc/os-release
-            grep -q "^IMAGE_VERSION=." /etc/os-release
-            mybox version
-            test -d /.mybox
-
-            # Enablement is baked at build time, so its absence is a
-            # build bug, not a runtime surprise.
-            test -L /usr/share/factory/etc/systemd/user/default.target.wants/mybox-gui-sockets.service
-            test -L /usr/share/factory/etc/systemd/user/default.target.wants/mybox-xwayland.service
-            test -x /usr/bin/xwayland-satellite
-            test -e /usr/share/xdg-desktop-portal/portals/gtk.portal
-            test -e /usr/share/xdg-desktop-portal/portals.conf
-
-            # Mesa userland for every non-NVIDIA GPU, and the tools that
-            # show which GPU an app gets.
-            for icd in intel radeon nouveau; do
-              test -e /usr/share/vulkan/icd.d/${icd}_icd.json
-            done
-            test -e /usr/lib/dri/iHD_drv_video.so
-            test -e /usr/lib/dri/radeonsi_drv_video.so
-            command -v prime-run vulkaninfo vkcube glxinfo glxgears vainfo >/dev/null
-
-            # The NVIDIA userland comes from the host through CDI, matched
-            # to its kernel module. A copy in the image would be the wrong
-            # version on every host.
-            ! pacman -Q nvidia-utils 2>/dev/null
-            test -L /usr/share/factory/etc/systemd/system/multi-user.target.wants/mybox-user-setup.service
-            test -L /usr/share/factory/etc/systemd/system/multi-user.target.wants/mybox-homebrew.service
-            test -x /usr/libexec/mybox/homebrew-setup
-
-            # /usr is read-only at run time, so everything a user compiles
-            # with must already be in the image: the toolchain, and the
-            # pinned archive snapshot variants install from.
-            command -v gcc g++ make pkgconf python3 >/dev/null
-            python3 -c "import ssl, sqlite3, venv, ensurepip"
-
-            # Trimmed at build time (build/trim-root). Present again means
-            # the trim did not run or the image was not flattened.
-            for p in perl criu gstreamer libvips; do ! pacman -Qq "$p" 2>/dev/null; done
-            test ! -e /usr/bin/podman-remote
-            test ! -e /usr/share/gir-1.0/GLib-2.0.gir
-
-            # CLI and dev tools come from Homebrew, not the image.
-            test -f /usr/share/mybox/Brewfile
-            for p in mise zellij atuin btop nvtop; do ! pacman -Q "$p" 2>/dev/null; done
-            echo "int main(void){return 0;}" | gcc -x c -o /tmp/probe -
-            grep -q archive.archlinux.org /etc/pacman.d/mirrorlist
-
-            # gpg prompts in the terminal: only the curses and tty
-            # pinentry frontends exist, and both load.
-            test "$(ls /usr/bin/pinentry-* | xargs -n1 basename | sort | tr "\n" " ")" = "pinentry-curses pinentry-tty "
-            for b in /usr/bin/pinentry-*; do ! ldd "$b" | grep -q "not found"; done
-
-            # sysusers ran at build time, so declared accounts exist in
-            # the /etc that every box overlays.
-            getent passwd qemu >/dev/null
-
-            # Unit files parse. systemd-analyze exits non-zero on any
-            # error, which is the whole point of running it here.
-            systemd-analyze verify \
-              /usr/lib/systemd/system/mybox-*.service \
-              /usr/lib/systemd/system/flatpak-setup.service \
-              /usr/lib/systemd/system/proc-unmask.service
-          '
+      - name: Check the image
+        # Its contents, installing packages on top of it, and the quadlet.
+        run: tests/image/check-image.sh "$IMAGE:latest"
 
       - name: Build the virt variant
-        # Variants are how packages get added now, so the documented
-        # pattern has to keep working: FROM the base, install, enable.
+        # Variants are how packages are added, so the documented pattern
+        # has to keep working: FROM the base, install, enable.
         run: |
-          podman build --build-arg BASE="$IMAGE:latest" \
-            -t localhost/mybox-virt:ci variants/virt
+          podman build --build-arg BASE="$IMAGE:latest" -t localhost/mybox-virt:ci variants/virt
+          podman run --rm localhost/mybox-virt:ci getent passwd qemu
 
-      - name: Install packages the trim removed
-        # Images built FROM this one install more with pacman. What the trim
-        # removed has to come back, complete, when a package needs it:
-        # autoconf needs perl, and gdb loads Guile, which is kept for make.
-        run: |
-          podman run --rm "$IMAGE:latest" bash -ec '
-            # Signatures are checked without a private key in the keyring.
-            test ! -e /etc/pacman.d/gnupg/private-keys-v1.d
-            pacman -Sy --noconfirm --needed autoconf gdb
-            autoconf --version
-            gdb --version
-          '
-
-      - name: Validate the quadlet
-        # mybox@.container carries the mandatory state binds, so a syntax
-        # error in it breaks every box at once. Two instances, laid out the
-        # way `just install` does it: `full` with every drop-in (none of
-        # them conflicts with another), `bare` with none — which also
-        # proves an instance's drop-ins stay in that instance.
-        #
-        # quadlet comes from the image we just built, NOT the runner: the
-        # ubuntu-24.04 runner ships none, and its path is distro-specific.
-        run: |
-          podman run --rm --security-opt label=disable -v "$PWD:/src:ro" \
-            --entrypoint bash "$IMAGE:latest" -ec '
-              mkdir -p /tmp/q/mybox@full.container.d
-              cp /src/mybox@.container /tmp/q/
-              ln -s mybox@.container /tmp/q/mybox@full.container
-              ln -s mybox@.container /tmp/q/mybox@bare.container
-              cp /src/container/*.conf /tmp/q/mybox@full.container.d/
-              QUADLET_UNIT_DIRS=/tmp/q /usr/lib/podman/quadlet -user -dryrun > /tmp/q.out
-              unit() { sed -n "/^---mybox@$1.service---/,/^---/p" /tmp/q.out; }
-              unit full > /tmp/full; unit bare > /tmp/bare
-              test -s /tmp/full; test -s /tmp/bare
-
-              for u in /tmp/full /tmp/bare; do
-                # The instance name is the box: name, hostname, state.
-                grep -q -- "--name %i " $u
-                grep -q -- "--hostname %i " $u
-
-                # Persistence is not optional: the single state bind carries
-                # every overlay upper, and the data trees are bound beside it.
-                grep -q -- "-v /srv/users/%U/%i:/.mybox " $u
-                for d in home srv; do
-                  grep -q -- "-v /srv/users/%U/%i/$d:/$d " $u
-                done
-
-                # Box root must not be the owning account, and PID 1 must be
-                # box root running the pre-init, or nothing is overlaid.
-                grep -q -- "--read-only" $u
-                grep -q -- "--pids-limit -1" $u
-                grep -q -- "--userns keep-id:uid=1000,gid=1000" $u
-                grep -q -- "--user 0:0" $u
-                grep -q "libexec/mybox/preinit" $u
-              done
-
-              grep -q "^WantedBy=default.target" /tmp/full
-              grep -q "^WantedBy=graphical-session.target" /tmp/full
-              grep -q "^ConditionPathExists=%t/wayland-1" /tmp/full
-              grep -q -- "-v %t/wayland-1:/mnt/host/gui/wayland-1 " /tmp/full
-              grep -q -- "-v %h/.ssh:/mnt/host/ssh:ro " /tmp/full
-              grep -q -- "--device nvidia.com/gpu=all" /tmp/full
-              grep -q -- "-v /run/udev:/run/udev:ro" /tmp/full
-              ! grep -q "^WantedBy=" /tmp/bare
-              ! grep -q -- "/mnt/host/" /tmp/bare
-              ! grep -q -- "--device nvidia.com/gpu=all" /tmp/bare
-            '
+      - name: Boot a box
+        run: MYBOX_IMAGE="$IMAGE:latest" tests/image/check-boot.sh
 
       - name: Push to GHCR
         if: startsWith(github.ref, 'refs/tags/')

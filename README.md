@@ -133,6 +133,12 @@ myenv storage convention. On myosi both exist already.
 | `just start` / `stop [name]` | start/stop the box — stop removes the container; the state survives |
 | `just sync` | repoint every installed link at this checkout (and turn copies from older installs into links), then `daemon-reload` |
 | `just restart [name]` | `sync`, then recreate against the current image + drop-ins |
+| `just status` | unit + container state of every box |
+| `just logs [name]` | follow the box's journal |
+| `just enter [name] [user]` | login shell (`podman exec` + `runuser -l`): the account's shell, in its home, with `SHELL` set and your terminal's `TERM`/`COLORTERM` (truecolor) |
+| `just login [name] [user]` | full PAM/logind session (`login -f`) |
+| `just check` | lint the scripts and run the tests; needs no build |
+| `just check-image` / `check-boot` | check the image you built, then boot a throwaway box from it |
 
 The links point into the checkout you ran `just install` from, so an
 edit there is live at the next `just restart`. Install from the checkout
@@ -141,10 +147,6 @@ switching its branch changes the box at its next restart. Editing an
 installed drop-in edits the repo file; keep host-local settings in a
 drop-in of your own name, or in a real file that replaces a shipped one,
 as with the ports above.
-| `just status` | unit + container state of every box |
-| `just logs [name]` | follow the box's journal |
-| `just enter [name] [user]` | login shell (`podman exec` + `runuser -l`): the account's shell, in its home, with `SHELL` set and your terminal's `TERM`/`COLORTERM` (truecolor) |
-| `just login [name] [user]` | full PAM/logind session (`login -f`) |
 
 `name` defaults to `mybox` and must be a valid hostname: lowercase
 letters, digits and inner dashes. Justfile knobs (env vars):
@@ -274,8 +276,8 @@ pubkey-only; the runtime user has an empty password (console/`podman
 exec` entry only) and NOPASSWD sudo.
 
 The account is created once; its groups (`wheel video render input audio
-kvm libvirt`, plus any added by a variant image) are re-applied on every
-start.
+kvm`, plus those a variant image adds, such as `libvirt` in virt) are
+re-applied on every start.
 
 ## Adding software
 
@@ -292,8 +294,8 @@ linking, native modules and tree-sitter parsers compile out of the box. Perl,
 autotools and debuggers are not included: take them from Homebrew, or from
 pacman in a variant.
 
-**Variants** are Containerfiles under `variants/` that start `FROM` the
-base. The base pins Arch to one snapshot date and keeps that mirrorlist,
+**Variants** are directories under `variants/`: a Containerfile that starts
+`FROM` the base, and a `rootfs/` with the files the variant ships. The base pins Arch to one snapshot date and keeps that mirrorlist,
 so `pacman -Sy <pkg>` in a variant never partially upgrades it. Only the
 added layers take extra disk.
 

@@ -17,7 +17,7 @@ check_boot_chain() {
         [ -x "/usr/libexec/mybox/$command" ] || fail "$command is missing or not executable"
     done
     [ -d /.mybox ] || fail "the mount point of the state is missing"
-    [ -d /usr/share/factory/etc ] && [ -d /usr/share/factory/var ] || fail "the factory copy of /etc and /var is missing"
+    { [ -d /usr/share/factory/etc ] && [ -d /usr/share/factory/var ]; } || fail "the factory copy of /etc and /var is missing"
 }
 
 check_build_identity() {
@@ -44,11 +44,11 @@ check_enabled_units() {
 check_desktop_and_graphics() {
     local driver
     [ -x /usr/bin/xwayland-satellite ] || fail "xwayland-satellite is missing"
-    [ -e /usr/share/xdg-desktop-portal/portals/gtk.portal ] && [ -e /usr/share/xdg-desktop-portal/portals.conf ] || fail "the portal backend is missing"
+    { [ -e /usr/share/xdg-desktop-portal/portals/gtk.portal ] && [ -e /usr/share/xdg-desktop-portal/portals.conf ]; } || fail "the portal backend is missing"
     for driver in intel radeon nouveau; do
         [ -e "/usr/share/vulkan/icd.d/${driver}_icd.json" ] || fail "the Vulkan driver for $driver is missing"
     done
-    [ -e /usr/lib/dri/iHD_drv_video.so ] && [ -e /usr/lib/dri/radeonsi_drv_video.so ] || fail "a video decode driver is missing"
+    { [ -e /usr/lib/dri/iHD_drv_video.so ] && [ -e /usr/lib/dri/radeonsi_drv_video.so ]; } || fail "a video decode driver is missing"
     command -v prime-run vulkaninfo vkcube glxinfo glxgears vainfo > /dev/null || fail "a GPU tool is missing"
     # NVIDIA's userland comes from the host through CDI, matched to its kernel module.
     ! pacman -Qq nvidia-utils > /dev/null 2>&1 || fail "the image ships an NVIDIA userland"
@@ -67,7 +67,7 @@ check_trim() {
     for package in perl criu gstreamer libvips; do
         ! pacman -Qq "$package" > /dev/null 2>&1 || fail "$package is installed: the trim did not run"
     done
-    [ ! -e /usr/bin/podman-remote ] && [ ! -e /usr/share/gir-1.0/GLib-2.0.gir ] || fail "files the trim leaves out are there"
+    { [ ! -e /usr/bin/podman-remote ] && [ ! -e /usr/share/gir-1.0/GLib-2.0.gir ]; } || fail "files the trim leaves out are there"
     # Command line and development tools come from Homebrew.
     [ -f /usr/share/mybox/Brewfile ] || fail "the Brewfile is missing"
     for package in mise zellij atuin btop nvtop; do

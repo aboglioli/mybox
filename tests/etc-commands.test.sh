@@ -57,7 +57,7 @@ ln -s "$WORK/outside" "$UPPER/escape"
 
 "$COMMANDS/etc-reset" /etc/hosts "my file.conf" etc/localtime > /dev/null
 for gone in hosts "my file.conf" localtime; do
-    [ ! -e "$UPPER/$gone" ] && [ ! -L "$UPPER/$gone" ] || fail "$gone was not reset"
+    { [ ! -e "$UPPER/$gone" ] && [ ! -L "$UPPER/$gone" ]; } || fail "$gone was not reset"
 done
 report=$("$COMMANDS/etc-reset" /etc/hosts)
 [[ $report == *"already comes from the image"* ]] || fail "a second reset did not say the path is unchanged"
@@ -72,8 +72,8 @@ grep -q "hides nothing        gone-from-image" <<< "$report" || fail "prune miss
 ! "$COMMANDS/etc-prune" everything > /dev/null 2>&1 || fail "etc-prune accepted an unknown argument"
 
 "$COMMANDS/etc-prune" apply > /dev/null
-[ ! -e "$UPPER/ssh/sshd_config" ] && [ ! -L "$UPPER/os-release" ] && [ ! -e "$UPPER/gone-from-image" ] || fail "prune apply left a dead entry"
-[ -c "$UPPER/locale.conf" ] && [ -L "$UPPER/systemd/system/a.service" ] || fail "prune apply removed a live override"
+{ [ ! -e "$UPPER/ssh/sshd_config" ] && [ ! -L "$UPPER/os-release" ] && [ ! -e "$UPPER/gone-from-image" ]; } || fail "prune apply left a dead entry"
+{ [ -c "$UPPER/locale.conf" ] && [ -L "$UPPER/systemd/system/a.service" ]; } || fail "prune apply removed a live override"
 report=$("$COMMANDS/etc-prune")
 [[ $report == *"nothing to prune"* ]] || fail "a second prune found something"
 

@@ -89,7 +89,7 @@ read_run_command() {
         [[ $word != *%* ]] || fail "the quadlet uses a specifier this check does not know: $word"
         run_command+=("$word")
     done <<< "$generated"
-    [ "${run_command[0]:-}" = /usr/bin/podman ] && [ "${run_command[1]:-}" = run ] || fail "the generated unit does not start with podman run"
+    { [ "${run_command[0]:-}" = /usr/bin/podman ] && [ "${run_command[1]:-}" = run ]; } || fail "the generated unit does not start with podman run"
     run_command[0]=podman
 }
 

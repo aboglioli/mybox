@@ -57,7 +57,10 @@ just build && just check-image   # contents, installing packages on top, the qua
 just check-boot             # boots a throwaway box; `just check-boot homebrew` waits for the Brewfile
 ```
 
-- Run `just check` before every commit.
+- Run `just check` before every commit. CI lints with the runner's shellcheck,
+  0.9.0, which also flags `[ a ] && [ b ] || fail`: group the conditions,
+  `{ [ a ] && [ b ]; } || fail`. To lint with it locally:
+  `podman run --rm --security-opt label=disable -v "$PWD:/mnt:ro" -w /mnt docker.io/koalaman/shellcheck:v0.9.0 -S style <files>`.
 - `just check-boot` is the proof for changes to `preinit`, the boot scripts, the
   units, the presets and the quadlet. It starts the box with the command the
   quadlet generator makes of `mybox@.container`, with a private state

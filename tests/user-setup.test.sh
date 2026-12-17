@@ -95,7 +95,7 @@ grep -q '^alan:x:1000:1000::/home/alan:/usr/bin/fish$' "$DB/passwd" || fail "wro
 grep -q '^passwd -d alan$' "$LOG" || fail "the password was not emptied"
 [ "$(cat "$ROOT/etc/sudoers.d/alan")" = "alan ALL=(ALL) NOPASSWD: ALL" ] || fail "wrong sudo rule"
 [ "$(stat -c %a "$ROOT/etc/sudoers.d/alan")" = 440 ] || fail "sudo ignores a rule file that is not 0440"
-[ "$(cat "$ROOT/etc/subuid")" = alan:100000:65536 ] && [ "$(cat "$ROOT/etc/subgid")" = alan:100000:65536 ] || fail "no subordinate ids"
+{ [ "$(cat "$ROOT/etc/subuid")" = alan:100000:65536 ] && [ "$(cat "$ROOT/etc/subgid")" = alan:100000:65536 ]; } || fail "no subordinate ids"
 [ "$(groups_of alan)" = "wheel video render input kvm audio " ] || fail "wrong groups: $(groups_of alan)"
 grep -q '^gpasswd -a alan docker$' "$LOG" && fail "the user joined a group nobody asked for"
 [ -e "$ROOT/var/lib/systemd/linger/alan" ] || fail "no linger file"

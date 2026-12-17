@@ -21,7 +21,7 @@ die() {
 read_relative_path() {
     local relative=${1#/}
     relative=${relative#etc/}
-    [ -n "$relative" ] && [ "$relative" != etc ] || die "give a path below /etc"
+    { [ -n "$relative" ] && [ "$relative" != etc ]; } || die "give a path below /etc"
     case "/$relative/" in
         *//* | */../* | */./*) die "refusing '$1': give a path below /etc, without . or .." ;;
     esac

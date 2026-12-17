@@ -46,7 +46,7 @@ generate_units() {
         fail "the quadlet does not parse: $(cat "$UNITS/log")"
     sed -n '/^---mybox@full.service---/,/^---/p' <<< "$generated" > "$UNITS/full"
     sed -n '/^---mybox@bare.service---/,/^---/p' <<< "$generated" > "$UNITS/bare"
-    [ -s "$UNITS/full" ] && [ -s "$UNITS/bare" ] || fail "a box got no unit"
+    { [ -s "$UNITS/full" ] && [ -s "$UNITS/bare" ]; } || fail "a box got no unit"
 }
 
 # What every box needs, whatever its drop-ins.

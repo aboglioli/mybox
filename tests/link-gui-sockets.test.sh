@@ -18,9 +18,9 @@ check_links() {
     for socket in wayland-1 pipewire-0 pulse/native; do
         [ "$(readlink "$XDG_RUNTIME_DIR/$socket")" = "$MYBOX_GUI_DIR/$socket" ] || fail "$socket is not linked to the host's"
     done
-    [ -d "$XDG_RUNTIME_DIR/pulse" ] && [ ! -L "$XDG_RUNTIME_DIR/pulse" ] || fail "pulse/ is not a real directory"
+    { [ -d "$XDG_RUNTIME_DIR/pulse" ] && [ ! -L "$XDG_RUNTIME_DIR/pulse" ]; } || fail "pulse/ is not a real directory"
     [ "$(stat -c %a "$XDG_RUNTIME_DIR/pulse")" = 700 ] || fail "pulse/ is not private"
-    [ ! -e "$XDG_RUNTIME_DIR/bus" ] && [ ! -L "$XDG_RUNTIME_DIR/bus" ] || fail "a session bus was linked"
+    { [ ! -e "$XDG_RUNTIME_DIR/bus" ] && [ ! -L "$XDG_RUNTIME_DIR/bus" ]; } || fail "a session bus was linked"
 }
 
 mkdir -p "$MYBOX_GUI_DIR/pulse"

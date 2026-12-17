@@ -17,8 +17,13 @@
 # the same packages. The mirrorlist stays in the image: a variant built FROM
 # it installs from the same snapshot and never partially upgrades. Bump both
 # together.
-FROM docker.io/library/archlinux:base-20261206.0.635019
+FROM docker.io/library/archlinux:base-20261206.0.635019 AS packages
 ARG ARCH_SNAPSHOT=2026/12/06
+
+# What packages leave out, honoured by every install from here on, in the
+# images built FROM this one too. pacman.conf ends in an [options] section.
+COPY system/etc/pacman.d/mybox-noextract.conf /etc/pacman.d/
+RUN echo "Include = /etc/pacman.d/mybox-noextract.conf" >> /etc/pacman.conf
 
 # systemd is already in archlinux:base; --needed makes it a no-op.
 # Groups: service stack / shell+scm / base cli / nested podman /
@@ -49,6 +54,8 @@ ARG ARCH_SNAPSHOT=2026/12/06
 # without a persistent /var bind the nested graphroot sits on the
 # container's own overlay rootfs, and the kernel refuses native
 # overlay-on-overlay.
+# The toolchain is for cgo, Rust linking, native modules and tree-sitter
+# parsers. base-devel would add autotools, a debugger and packaging tools.
 RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/\$arch" \
         > /etc/pacman.d/mirrorlist && \
     pacman-key --init && \
@@ -66,15 +73,33 @@ RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/
         vulkan-intel vulkan-radeon vulkan-nouveau \
         intel-media-driver libva-intel-driver \
         vulkan-tools mesa-utils libva-utils \
-        base-devel && \
-    pacman -Scc --noconfirm && \
-    rm -rf /var/cache/pacman/pkg/* /var/log/* /tmp/* \
-           /usr/share/doc /usr/share/info && \
+        gcc make pkgconf patch m4 && \
+    rm -rf /usr/share/doc /usr/share/info && \
     find /usr/share/locale -mindepth 1 -maxdepth 1 -type d \
          ! -name 'en*' -exec rm -rf {} +
 
-# Headers, static archives and pkg-config metadata stay: /usr is read-only
-# at runtime, so anything a compile needs has to be in the image.
+# The locale archive is built here, while its sources are still around.
+COPY system/etc/locale.gen /etc/locale.gen
+RUN locale-gen && rm -rf /usr/share/i18n
+
+# Pacman db lives in /usr: it describes the image's packages, so it ships
+# and rebases with them. /var is a bind that hides the image's, so
+# tmpfiles.d/mybox.conf recreates the /var/lib/pacman link on every boot.
+#
+# Then out with everything a box does not use, and proof that what stays
+# still loads. Compilers, headers and pkg-config metadata stay: /usr is
+# read-only at runtime, so anything a compile needs has to be in the image.
+COPY build /build
+RUN /build/trim-root /build/remove-packages.txt /etc/pacman.d/mybox-noextract.conf && \
+    mv /var/lib/pacman /usr/lib/pacman && \
+    ln -s ../../usr/lib/pacman /var/lib/pacman && \
+    /build/check-libraries /build/missing-libraries.txt && \
+    rm -rf /build
+
+# Start over from nothing: files deleted above would otherwise still ship in
+# the layers of the Arch base and of the install.
+FROM scratch
+COPY --from=packages / /
 
 # Overlay our config AFTER pacman so nothing clobbers the drop-ins.
 COPY system/etc /etc
@@ -85,21 +110,8 @@ RUN chmod +x /usr/libexec/mybox/flatpak-setup /usr/libexec/mybox/link-gui-socket
              /usr/local/bin/mybox /usr/local/bin/prime-run && \
     mkdir -p /.mybox
 
-RUN locale-gen
 ENV LANG=en_US.UTF-8 \
     LC_ALL=en_US.UTF-8
-
-# gpg asks for passphrases in the terminal: curses and tty only. A box can
-# run headless, and a terminal prompt works the same over ssh, `just enter`
-# or a desktop terminal. Arch's pinentry also ships Qt, GNOME, GTK and
-# Emacs frontends; Qt and GNOME even lack their libraries here and die at
-# load. A dispatcher that picks the first graphical pinentry-* on disk
-# lands on them and gpg fails with "No pinentry". With only the terminal
-# ones present, every dispatcher (Arch's /usr/bin/pinentry included) ends
-# up there. NoExtract keeps a later reinstall from bringing them back.
-RUN set -- qt gnome3 gtk emacs && \
-    for f in "$@"; do rm /usr/bin/pinentry-$f; done && \
-    echo "NoExtract = $(printf 'usr/bin/pinentry-%s ' "$@")" >> /etc/pacman.conf
 
 # Rootless-podman prereq (xattrs survive podman build).
 RUN setcap cap_setuid+ep /usr/bin/newuidmap && \
@@ -188,12 +200,6 @@ RUN mkdir -p /var/roothome && \
     cp -a /root/. /var/roothome/ && \
     chmod 0700 /var/roothome && \
     rm -rf /root && ln -s var/roothome /root
-
-# Pacman db lives in /usr: it describes the image's packages, so it ships
-# and rebases with them. /var is a bind that hides the image's, so
-# tmpfiles.d/mybox.conf recreates the /var/lib/pacman link on every boot.
-RUN mv /var/lib/pacman /usr/lib/pacman && \
-    ln -s ../../usr/lib/pacman /var/lib/pacman
 
 # Which mybox build this is, readable from inside the box: os-release's
 # own IMAGE_ID / IMAGE_VERSION fields, plus the commit. CI passes the

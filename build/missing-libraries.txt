@@ -1,0 +1,20 @@
+# Files that may lack a library: "<file> <library>", one per line. Anything
+# else that cannot load fails the build (build/check-libraries).
+
+# Small tools in packages needed for something else. Arch leaves their
+# libraries optional.
+/usr/bin/arpd libdb-6.2.so
+/usr/bin/memusagestat libgd.so.3
+/usr/bin/sensord librrd.so.8
+/usr/bin/tiffgt libglut.so.3
+
+# Hardware security keys: `pacman -S libfido2` in an image of your own.
+/usr/lib/ssh/ssh-sk-helper libfido2.so.1
+
+# Only systemd itself loads it, with the search path to find the other.
+/usr/lib/systemd/libsystemd-core-262.2-1.so libsystemd-shared-262.2-1.so
+
+# Checks sound files an app sends along with a notification. Without it those
+# notifications lose their own sound; gstreamer is 25 MB.
+/usr/lib/xdg-desktop-portal-validate-sound libgstpbutils-1.0.so.0
+/usr/lib/xdg-desktop-portal-validate-sound libgstreamer-1.0.so.0

@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Remove from the live root what a box does not use: the packages in
+# remove-packages.txt, then every file the NoExtract rules of
+# /etc/pacman.d/mybox-noextract.conf leave out. Those rules only act when
+# pacman extracts a package, so files of packages the base image already had
+# are still on disk. Runs in the build, as the last change before the root is
+# copied into an empty image: a deletion in a later layer frees nothing.
+#
+# Usage: trim-root <package-list> <noextract-conf>
+set -euo pipefail
+shopt -s inherit_errexit
+
+readonly PACKAGE_LIST=$1 NOEXTRACT=$2
+
+usr_megabytes() { du -xsm --apparent-size /usr | cut -f1; }
+
+remove_packages() {
+    local packages
+    mapfile -t packages < <(sed -E 's/#.*//; s/[[:space:]]+//g; /^$/d' "$PACKAGE_LIST")
+    # -dd: every one of them is a declared dependency, or it would not be here.
+    pacman -Rdd --noconfirm "${packages[@]}"
+    remove_orphans
+}
+
+# pacman -Qtdq exits 1 when there is nothing left, which ends the loop.
+remove_orphans() {
+    local orphans
+    while orphans=$(pacman -Qtdq); do
+        # shellcheck disable=SC2086  # one package name per word
+        pacman -Rdd --noconfirm $orphans
+    done
+}
+
+# Same semantics as pacman: `*` crosses slashes, the last match decides.
+remove_unextracted_files() {
+    local rules path rule excluded
+    set -f
+    # shellcheck disable=SC2207  # splitting on whitespace is the format
+    rules=($(sed -nE 's/^NoExtract[[:space:]]*=//p' "$NOEXTRACT"))
+    set +f
+    while IFS= read -r -d '' path; do
+        excluded=
+        for rule in "${rules[@]}"; do
+            # shellcheck disable=SC2053  # the right side is a pattern
+            if [[ $rule == !* ]]; then
+                [[ ${path#/} == ${rule#!} ]] && excluded=
+            elif [[ ${path#/} == $rule ]]; then
+                excluded=1
+            fi
+        done
+        if [ -n "$excluded" ]; then printf '%s\0' "$path"; fi
+    done < <(find /usr -xdev ! -type d -print0) | xargs -0 -r rm -f
+    find /usr/lib /usr/share -xdev -type d -name __pycache__ -empty -delete
+}
+
+# A copy between build stages writes every name of a hard-linked file as a
+# file of its own. fish alone has three names for one 12 MB binary.
+link_duplicates() {
+    local inode path previous='' first=''
+    while read -r inode path; do
+        if [ "$inode" = "$previous" ]; then
+            ln -sfr "$first" "$path"
+        else
+            previous=$inode first=$path
+        fi
+    done < <(find /usr -xdev -type f -links +1 -printf '%i %p\n' | sort -k1,1n -k2)
+}
+
+before=$(usr_megabytes)
+remove_packages
+remove_unextracted_files
+link_duplicates
+# Package lists: `pacman -Sy` downloads them again.
+rm -rf /var/lib/pacman/sync /var/cache/pacman/pkg/* /var/log/* /tmp/*
+echo "trim-root: /usr $before MB -> $(usr_megabytes) MB"

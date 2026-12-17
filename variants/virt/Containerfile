@@ -1,6 +1,12 @@
+# KVM, libvirt and QEMU in the box. Everything this variant adds is here:
+# its packages, and in rootfs/ the files it ships. 40-virt.conf selects it.
 ARG BASE=ghcr.io/aboglioli/mybox:latest
 FROM ${BASE}
 
+COPY rootfs /
+
+# systemd-sysusers creates the accounts the packages declare in the image's
+# /etc, so a new box has them at its first start.
 RUN pacman -Sy --noconfirm --needed \
         libvirt qemu-base qemu-system-x86 virt-manager \
         edk2-ovmf swtpm dnsmasq dmidecode iptables-nft && \

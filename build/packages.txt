@@ -1,0 +1,73 @@
+# Packages of the base image, one per line, grouped by what needs them. Only
+# what the box itself runs and what has to work before Homebrew does: command
+# line and development tools belong in system/usr/share/mybox/Brewfile, more
+# system packages in a variant.
+
+# The system: init, privileges, remote login.
+systemd
+polkit
+dbus-broker
+openssh
+sudo
+
+# Needed before Homebrew is there: the login shell, git and curl to install
+# Homebrew, just for the `mybox` command, an editor and tmux as fallbacks,
+# rsync for copies from hosts whose non-login ssh has no Homebrew in PATH.
+fish
+git
+just
+curl
+jq
+tmux
+neovim
+rsync
+unzip
+diffutils
+
+# Containers in the box: crun, pasta and netavark. fuse-overlayfs is only the
+# storage fallback for a box without a persistent /var, where the kernel
+# refuses its native overlay on top of the container's own.
+podman
+crun
+fuse-overlayfs
+passt
+netavark
+aardvark-dns
+
+# Flatpak. Without a portal backend its apps get no file chooser, settings or
+# inhibit; at-spi2-core is the accessibility bus GTK looks for.
+flatpak
+xdg-utils
+xdg-desktop-portal-gtk
+at-spi2-core
+
+# X11 apps on the host's wayland compositor.
+xorg-xwayland
+xwayland-satellite
+
+# Graphics. libglvnd and the Vulkan loader are what a vendor's libraries plug
+# into. Intel, AMD and nouveau talk to a stable kernel interface, so their
+# userland is here for any host; NVIDIA's has to match the host's kernel
+# module and comes from the host through CDI.
+libglvnd
+vulkan-icd-loader
+mesa
+vulkan-intel
+vulkan-radeon
+vulkan-nouveau
+intel-media-driver
+libva-intel-driver
+
+# Show which GPU an app gets: vulkaninfo, vkcube, glxinfo, glxgears, vainfo.
+vulkan-tools
+mesa-utils
+libva-utils
+
+# The toolchain, for cgo, linking Rust, native modules and tree-sitter
+# parsers: /usr is read-only in a box, so a compiler cannot be added later.
+# base-devel would add autotools, a debugger and packaging tools.
+gcc
+make
+pkgconf
+patch
+m4

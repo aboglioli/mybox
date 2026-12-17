@@ -1,26 +1,41 @@
 #!/usr/bin/env bash
-# Client-of-host GUI: 10-gui.conf mounts the host's wayland, pipewire and
-# pulse sockets under /mnt/host/gui — NOT under /run/user, which logind
-# re-creates as a fresh tmpfs at login and would shadow.
+# Links the host's wayland, pipewire and pulse sockets into the user's runtime
+# directory, where libwayland, libpulse, pipewire and flatpak look for them.
 #
-# Link them into XDG_RUNTIME_DIR so libwayland, libpulse, pipewire and
-# flatpak's --socket=* find them at the standard paths with no per-app env.
+# 10-gui.conf mounts them below /mnt/host/gui and not below /run/user, which
+# logind creates anew at login and would hide.
 #
-# pulse/ is a REAL directory with only the socket linked: libpulse opens
-# $XDG_RUNTIME_DIR/pulse with O_NOFOLLOW to check it is private, and
-# refuses a symlinked one with "Too many levels of symbolic links".
+# pulse/ is a real directory with only the socket linked: libpulse opens it
+# with O_NOFOLLOW to check that it is private, and refuses a linked one.
 #
-# NEVER link a `bus`: /run/user/<uid>/bus is the box's OWN session bus;
-# a host bus over it would break nested rootless podman's cgroup manager.
-# Wired via mybox-gui-sockets.service (ConditionPathIsDirectory=/mnt/host/gui).
-set -eu
+# Never link `bus`: /run/user/<uid>/bus is the box's own session bus, and the
+# host's in its place breaks the cgroup manager of rootless podman in the box.
+#
+# Usage: link-gui-sockets
+# Environment: XDG_RUNTIME_DIR (default /run/user/<uid>)
+# For tests: MYBOX_GUI_DIR (default /mnt/host/gui)
+set -euo pipefail
 
-run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-mkdir -p "$run"
+readonly SOURCE=${MYBOX_GUI_DIR:-/mnt/host/gui}
+readonly RUNTIME=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+readonly SOCKETS=(wayland-1 pipewire-0 pulse/native)
 
-for name in wayland-1 pipewire-0 pulse/native; do
-    dir="$run/$(dirname -- "$name")"
-    [ -L "$dir" ] && rm -f "$dir"
-    [ -d "$dir" ] || mkdir -m 0700 "$dir"
-    ln -sfn "/mnt/host/gui/$name" "$run/$name"
-done
+link_socket() {
+    local socket=$1 directory
+    directory=$RUNTIME/$(dirname "$socket")
+    if [ -L "$directory" ]; then
+        rm -f "$directory"
+    fi
+    [ -d "$directory" ] || mkdir -m 0700 "$directory"
+    ln -sfn "$SOURCE/$socket" "$RUNTIME/$socket"
+}
+
+main() {
+    local socket
+    mkdir -p "$RUNTIME"
+    for socket in "${SOCKETS[@]}"; do
+        link_socket "$socket"
+    done
+}
+
+main "$@"

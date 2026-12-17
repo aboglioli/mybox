@@ -1,175 +1,187 @@
 #!/usr/bin/env bash
-# PID 1 pre-init: assemble the root filesystem, then exec the real init.
+# Runs as PID 1: assembles the root of the box, then becomes systemd.
 #
-#   image /<tree>  (lower)  +  /.mybox/<tree>/diff  (upper)  ->  /<tree>
+#   /etc        overlay: the image's /etc below, STATE/etc/diff above
+#   /var, /opt  STATE/var and STATE/opt, mounted as they are
+#   /usr        untouched: the image's, read-only
 #
-# for etc, the only writable tree whose image content is worth layering
-# under. The image tree IS the lower, so nothing needs seeding and a newer
-# image shows through wherever you have not changed it. /usr is not touched:
-# it stays the image's, read-only.
+# The image's /etc is the lower layer itself, so nothing is copied into the
+# state: an empty upper layer is a complete /etc, and a newer image shows
+# through wherever the box changed nothing. /var and /opt hold almost nothing
+# in the image and tmpfiles.d recreates what matters at every boot, so they
+# are plain directories of the state, and /var/lib/containers or
+# /var/lib/flatpak are ordinary subdirectories of one.
 #
-# /var and /opt are plain binds instead. The image ships 5 files and 5
-# symlinks in /var (the rest is empty directories) and nothing at all in
-# /opt, and tmpfiles.d recreates what matters on every boot — so an overlay
-# there buys almost nothing and costs a whole mechanism: with /var bound
-# directly, the bulk payloads (/var/lib/{containers,flatpak}) are ordinary
-# subdirectories instead of binds punched back through an overlay.
+# It has to be PID 1. systemd reads /etc (machine id, enabled units, masks)
+# before any unit could mount something over it.
 #
-# This is mybox's initrd. It has to run as PID 1 because systemd reads /etc
-# — machine-id, preset symlinks, masks — before any unit could mount an
-# overlay over it.
+# All of the state is one mount, STATE, that is never itself below an
+# overlay: the kernel refuses a directory of an overlay as an upper layer.
 #
-# The upper lives in ONE host bind that is never itself overlaid: the
-# kernel refuses overlayfs as an upperdir, so an upper under /var would
-# break the moment /var became an overlay.
+# Anything that would let writes go where the container's end discards them
+# is fatal. The one failure tolerated is publishing the image's /etc, which
+# costs `mybox list`, `diff` and `prune` and nothing else.
 #
-# Fatal on anything that would silently discard writes. The only failure
-# tolerated is publishing the read-only lowers, which costs `mybox diff`
-# and nothing else.
+# No `set -e`: every failure is handled where it happens, as fatal or as a
+# warning, and nothing may end PID 1 on a status nobody looked at.
+#
+# Usage: preinit [arguments for systemd]
 set -uo pipefail
 
-STATE=/.mybox                 # host bind; holds every upper and bind
-RUNTIME=/run/mybox            # published lowers + parked mounts
-PARK=$RUNTIME/preserved
+# The host directory of this box, mounted by the quadlet.
+readonly STATE=/.mybox
+readonly RUNTIME=/run/mybox
+readonly PARKED=$RUNTIME/preserved
+readonly OVERLAID_TREES=(etc)
+readonly BOUND_TREES=(var opt)
+readonly MANAGED_TREES=("${OVERLAID_TREES[@]}" "${BOUND_TREES[@]}")
+# podman mounts a tmpfs here. It is deliberately not kept: with /var owning
+# the directory, the journal survives a restart of the box.
+readonly NEVER_PARKED=/var/log/journal
+# /sbin/init is a link on most distributions and guaranteed on none.
+readonly INIT_CANDIDATES=(/usr/lib/systemd/systemd /lib/systemd/systemd /sbin/init /usr/sbin/init)
 
-OVERLAY=(etc)                 # image lower + persistent upper
-BIND=(var opt)                # no image content to layer under; plain bind
-MANAGED=("${OVERLAY[@]}" "${BIND[@]}")
-
-# podman puts a tmpfs here in systemd mode. NOT parked on purpose: letting
-# /var own it is what gives the box a journal that survives a restart, which
-# is what you want when debugging why it restarted.
-NO_PARK=/var/log/journal
-
-# /sbin/init is a symlink on most distros, but guaranteed on none.
-INITS=(/usr/lib/systemd/systemd /lib/systemd/systemd /sbin/init /usr/sbin/init)
-
+# Mount points moved aside by park_runtime_mounts, put back by restore_runtime_mounts.
 parked=()
 
-warn() { printf 'preinit: %s\n' "$*" >&2; }
-die()  { warn "FATAL: $*"; exit 1; }
-
-# Bind $1 onto $2, creating $2 as the same kind of object as $1.
-rebind() {
-    local src=$1 dst=$2
-    if [ -d "$src" ]; then mkdir -p "$dst"; else [ -e "$dst" ] || : > "$dst"; fi
-    mount --bind "$src" "$dst"
+warn() {
+    printf 'preinit: %s\n' "$*" >&2
 }
 
-# Flat, collision-free name under $PARK for an absolute path.
-park_path() { printf '%s/%s' "$PARK" "${1//\//_}"; }
+die() {
+    warn "FATAL: $*"
+    exit 1
+}
 
-# Mounts the runtime placed INSIDE a tree we are about to overlay would
-# vanish under it: podman's /etc/{hosts,hostname,resolv.conf}, the quadlet's
-# /var/tmp. Park them as binds — not copies, podman may still rewrite them —
-# and put them back once the overlay is up. Read from mountinfo so the list
-# stays the runtime's business rather than a hardcoded guess.
+require_state_mount() {
+    mountpoint -q "$STATE" ||
+        die "$STATE is not a mount: the state directory of the host is missing, and every write would end with the container"
+}
+
+# A directory the host created belongs to the host account, which is the
+# login user inside. A /var owned by that user makes systemd-tmpfiles refuse
+# every path below it as an unsafe transition. Only the directory itself is
+# changed: what is inside was written from in here.
+own_by_root() {
+    local directory
+    for directory in "$@"; do
+        [ "$(stat -c %u:%g "$directory")" = 0:0 ] || chown 0:0 "$directory" ||
+            die "cannot give $directory to root: the box user would own it"
+    done
+}
+
+# bind_to <source> <target>: mounts the source on the target, creating the
+# target as the same kind of object.
+bind_to() {
+    local source=$1 target=$2
+    if [ -d "$source" ]; then
+        mkdir -p "$target"
+    elif [ ! -e "$target" ]; then
+        : > "$target"
+    fi
+    mount --bind "$source" "$target"
+}
+
+# Prints where a mount point waits while its tree is assembled.
+read_parked_path() {
+    printf '%s/%s' "$PARKED" "${1//\//_}"
+}
+
+# What the runtime mounted inside a tree would vanish under it: podman's
+# /etc/hosts, /etc/hostname and /etc/resolv.conf, the quadlet's /var/tmp.
+# They are moved aside as mounts, not copies, because podman may still
+# rewrite them. The list comes from mountinfo, so it is the runtime's.
 park_runtime_mounts() {
-    local target inside=() re
-    # Matches any path INSIDE a managed tree: ^/(etc|var|opt)/
-    # Binds shadow their mountpoint exactly like overlays do, so /var/tmp
-    # needs parking whether /var is overlaid or bound.
-    re="^/($(IFS='|'; printf '%s' "${MANAGED[*]}"))/"
+    local target pattern
+    local -a inside=()
+    pattern="^/($(IFS='|'; printf '%s' "${MANAGED_TREES[*]}"))/"
 
-    # Snapshot first: parking changes mountinfo underneath the loop.
+    # Collected first: parking changes mountinfo under the loop.
     while read -r _ _ _ _ target _; do
-        [[ $target =~ $re && $target != "$NO_PARK" ]] && inside+=("$target")
+        if [[ $target =~ $pattern && $target != "$NEVER_PARKED" ]]; then
+            inside+=("$target")
+        fi
     done < /proc/self/mountinfo
 
-    mkdir -p "$PARK"
+    mkdir -p "$PARKED"
     for target in "${inside[@]}"; do
-        if rebind "$target" "$(park_path "$target")"; then
+        if bind_to "$target" "$(read_parked_path "$target")"; then
             parked+=("$target")
         else
-            warn "could not park $target — the overlay will hide it"
+            warn "could not keep $target: the tree mounted over it will hide it"
         fi
     done
 }
 
-unpark_runtime_mounts() {
-    local target
-    for target in "${parked[@]}"; do
-        rebind "$(park_path "$target")" "$target" || warn "could not restore $target"
-        umount "$(park_path "$target")" 2>/dev/null || true
-    done
-    rm -rf "${PARK:?}"
+# Once the overlay is mounted, its lower layer has no path. It is published
+# read-only first, and it is the layer itself, not a copy: what `mybox list`
+# compares with is what the box runs on.
+publish_lower() {
+    local tree=$1 published=$RUNTIME/lower/$1
+    mkdir -p "$published" || { warn "cannot create $published"; return; }
+    mount --bind "/$tree" "$published" || { warn "cannot publish /$tree"; return; }
+    mount -o remount,bind,ro "$published" || warn "$published stays writable"
 }
 
-# Once the overlay is mounted its lower has no name left, so publish it
-# read-only first. That is the real lower, not a copy, which is what lets
-# `mybox diff` and `mybox prune` compare against what the box actually runs.
-publish_lower() {
-    local tree=$1 pub=$RUNTIME/lower/$1
-    mkdir -p "$pub" || { warn "cannot create $pub"; return; }
-    mount --bind "/$tree" "$pub" || { warn "cannot publish /$tree"; return; }
-    mount -o remount,bind,ro "$pub" || warn "$pub stays writable"
+require_unmounted() {
+    if mountpoint -q "/$1"; then
+        die "/$1 is already a mount point: something mounted it before the pre-init"
+    fi
 }
 
 overlay_tree() {
     local tree=$1 upper=$STATE/$1/diff work=$STATE/$1/work
-
-    if mountpoint -q "/$tree"; then
-        die "/$tree is already a mountpoint — something mounted it before the pre-init"
-    fi
+    require_unmounted "$tree"
     mkdir -p "/$tree" "$upper" "$work" || die "cannot create $STATE/$tree"
-    # The upper's own owner becomes the owner of the mounted /$tree.
+    # The owner of the upper layer becomes the owner of the mounted tree.
     own_by_root "$STATE/$tree" "$upper" "$work"
-
     publish_lower "$tree"
 
-    # userxattr: unprivileged whiteouts, required inside a user namespace.
-    # It also forces redirect_dir=nofollow, so renaming a directory that
-    # exists only in the lower fails EXDEV — `mv` copies instead, but a raw
-    # rename(2) does not. The two options are mutually exclusive; userxattr
-    # is not optional here.
+    # userxattr is what allows whiteouts inside a user namespace. It also
+    # turns redirect_dir off, so rename(2) of a directory that exists only
+    # in the lower layer fails with EXDEV; mv copies instead.
     mount -t overlay "mybox-$tree" \
         -o "lowerdir=/$tree,upperdir=$upper,workdir=$work,userxattr" "/$tree" ||
-        die "could not overlay /$tree — it would stay read-only image content"
+        die "could not overlay /$tree: it would stay the image's, read-only"
 }
 
-# Plain host bind, no layering. The image's content for these trees is not
-# worth preserving and tmpfiles.d rebuilds what is needed on every boot.
 bind_tree() {
     local tree=$1
-
-    if mountpoint -q "/$tree"; then
-        die "/$tree is already a mountpoint — something mounted it before the pre-init"
-    fi
+    require_unmounted "$tree"
     mkdir -p "/$tree" "$STATE/$tree" || die "cannot create $STATE/$tree"
     own_by_root "$STATE/$tree"
-    mount --bind "$STATE/$tree" "/$tree" || die "could not bind /$tree"
+    mount --bind "$STATE/$tree" "/$tree" || die "could not mount $STATE/$tree on /$tree"
 }
 
-# A directory the HOST created is owned by the host account, which keep-id
-# makes the box's login user — so /var would be the user's to write, and
-# systemd-tmpfiles refuses every path below it as an unsafe transition
-# (user-owned /var, root-owned /var/lib), silently skipping /var/lib/pacman.
-# Only the directory itself: what is inside was written from in here.
-own_by_root() {
-    local dir
-    for dir in "$@"; do
-        [ "$(stat -c %u:%g "$dir")" = 0:0 ] || chown 0:0 "$dir" ||
-            die "cannot take $dir for root — the box user would own it"
+restore_runtime_mounts() {
+    local target
+    for target in "${parked[@]}"; do
+        bind_to "$(read_parked_path "$target")" "$target" || warn "could not restore $target"
+        umount "$(read_parked_path "$target")" 2> /dev/null || true
     done
+    rm -rf "${PARKED:?}"
 }
 
 exec_init() {
     local init
-    for init in "${INITS[@]}"; do
+    for init in "${INIT_CANDIDATES[@]}"; do
         [ -x "$init" ] && exec "$init" "$@"
     done
-    die "no init found in ${INITS[*]}"
+    die "no init found in ${INIT_CANDIDATES[*]}"
 }
 
-mountpoint -q "$STATE" ||
-    die "$STATE is not a mount — the host state bind is missing, so every write would die with the container"
+main() {
+    local tree
+    require_state_mount
+    # The quadlet mounts these two from the host as well.
+    own_by_root /home /srv
 
-# podman's own binds, created on the host for the same reason.
-for dir in /home /srv; do own_by_root "$dir"; done
+    park_runtime_mounts
+    for tree in "${OVERLAID_TREES[@]}"; do overlay_tree "$tree"; done
+    for tree in "${BOUND_TREES[@]}"; do bind_tree "$tree"; done
+    restore_runtime_mounts
 
-park_runtime_mounts
-for tree in "${OVERLAY[@]}"; do overlay_tree "$tree"; done
-for tree in "${BIND[@]}"; do bind_tree "$tree"; done
-unpark_runtime_mounts
+    exec_init "$@"
+}
 
-exec_init "$@"
+main "$@"

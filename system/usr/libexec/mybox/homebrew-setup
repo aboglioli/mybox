@@ -1,70 +1,109 @@
 #!/usr/bin/env bash
-# Install Homebrew for the login user, then the tools in
-# /usr/share/mybox/Brewfile. Runs at boot via mybox-homebrew.service until
-# both have succeeded once.
+# Installs Homebrew for the login user, then the tools in the Brewfile, and
+# leaves no downloads behind. Runs at boot until both have succeeded once.
 #
-# Not baked into the image: the prefix lives under /home, which is a
-# bind from the host and hides anything the image puts there, and it must
-# belong to a user that only exists once mybox-user-setup has run.
+# Not part of the image: the prefix is below /home, which is a mount that
+# hides whatever the image puts there, and it belongs to a user that exists
+# only after user-setup ran. /home/linuxbrew/.linuxbrew is the one prefix
+# Homebrew's bottles are built for; anywhere else most formulae compile.
 #
-# /home/linuxbrew/.linuxbrew is the one prefix Homebrew's bottles are
-# built for; anywhere else most formulae compile from source.
+# Homebrew's documented git-clone install, not install.sh, which would be an
+# unpinned script fetched at boot. bin/brew is created last, so a failed
+# attempt leaves no link and starts over. The tools have their own marker,
+# written only when every formula installed: a failed run is retried at the
+# next boot, and after one success a tool the user removed stays removed.
 #
-# Homebrew's documented git-clone install rather than install.sh, which
-# would be an unpinned script fetched at boot and wants sudo to create
-# the prefix. Same layout and the same repository as install.sh leaves:
-# not shallow, because the first `brew update` fetches every release tag
-# anyway and a shallow clone ends up the same size. bin/brew is created
-# LAST, so it doubles as the success marker the unit's
-# ConditionPathExists= checks — a failed attempt leaves no link and is
-# retried, from scratch, on the next boot.
+# The user is the owner of the uid, not a configured name: user-setup keeps
+# the account that already owns the uid when the name changes later.
+#
+# Usage: homebrew-setup
+# Environment: MYBOX_UID, from the container's unless the unit sets it (default 1000)
+# For tests: HOMEBREW_PARENT (default /home/linuxbrew), BREWFILE, BUNDLE_MARKER,
+#            MYBOX_INIT_ENVIRON (default /proc/1/environ)
 set -euo pipefail
+shopt -s inherit_errexit
 
-# Same source as user-setup: PID 1's environment carries podman's.
-while IFS='=' read -r -d '' k v; do
-    case "$k" in MYBOX_UID) [ -n "${!k:-}" ] || export "$k=$v" ;; esac
-done < /proc/1/environ
+readonly BREW_REPOSITORY=https://github.com/Homebrew/brew
+readonly PARENT=${HOMEBREW_PARENT:-/home/linuxbrew}
+readonly PREFIX=$PARENT/.linuxbrew
+readonly BREWFILE=${BREWFILE:-/usr/share/mybox/Brewfile}
+readonly BUNDLE_MARKER=${BUNDLE_MARKER:-/var/lib/mybox/.marks/homebrew-bundle.done}
+readonly INIT_ENVIRON=${MYBOX_INIT_ENVIRON:-/proc/1/environ}
 
-uid="${MYBOX_UID:-1000}"
-# By uid, not MYBOX_USER: user-setup retargets to whoever owns the uid
-# when the name changed after first boot.
-entry=$(getent passwd "$uid") || { echo "homebrew-setup: no account with uid $uid" >&2; exit 1; }
-name=${entry%%:*}
-home=$(echo "$entry" | cut -d: -f6)
-gid=$(id -g "$name")
+# The login user, set once by resolve_user.
+user=
+uid=
+gid=
+home=
 
-prefix=/home/linuxbrew/.linuxbrew
-brewfile=/usr/share/mybox/Brewfile
-# The bundle marker is the box's, not Homebrew's: next to the other
-# first-boot markers, so nothing is added to the prefix.
-bundled=/var/lib/mybox/.marks/homebrew-bundle.done
-
-as_user() {
-    runuser -u "$name" -- env HOME="$home" HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1 "$@"
+die() {
+    echo "homebrew-setup: $*" >&2
+    exit 1
 }
 
-if [ ! -x "$prefix/bin/brew" ]; then
-    install -d -m 0755 -o "$uid" -g "$gid" /home/linuxbrew "$prefix"
-    rm -rf "$prefix/Homebrew"
-    brew="$prefix/Homebrew/bin/brew"
+read_configured_uid() {
+    local key value
+    if [ -n "${MYBOX_UID:-}" ]; then
+        echo "$MYBOX_UID"
+        return
+    fi
+    while IFS='=' read -r -d '' key value; do
+        if [ "$key" = MYBOX_UID ] && [ -n "$value" ]; then
+            echo "$value"
+            return
+        fi
+    done < "$INIT_ENVIRON"
+    echo 1000
+}
 
-    as_user git clone --quiet https://github.com/Homebrew/brew "$prefix/Homebrew"
+resolve_user() {
+    local entry
+    uid=$(read_configured_uid)
+    entry=$(getent passwd "$uid") || die "no account with uid $uid"
+    user=$(cut -d: -f1 <<< "$entry")
+    gid=$(cut -d: -f4 <<< "$entry")
+    home=$(cut -d: -f6 <<< "$entry")
+}
+
+as_user() {
+    runuser -u "$user" -- env HOME="$home" HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_AUTO_UPDATE=1 "$@"
+}
+
+drop_downloads() {
+    as_user "$PREFIX/bin/brew" autoremove
+    as_user "$PREFIX/bin/brew" cleanup --prune=all --scrub
+}
+
+install_homebrew() {
+    [ ! -x "$PREFIX/bin/brew" ] || return 0
+    local brew=$PREFIX/Homebrew/bin/brew version
+
+    install -d -m 0755 "$PARENT" "$PREFIX"
+    chown "$uid:$gid" "$PARENT" "$PREFIX"
+    rm -rf "${PREFIX:?}/Homebrew"
+
+    as_user git clone --quiet "$BREW_REPOSITORY" "$PREFIX/Homebrew"
     as_user "$brew" update --force --quiet
-    # The portable Ruby tarball update just unpacked; the formula index in
-    # the cache stays, every install needs it.
-    as_user "$brew" cleanup --prune=all -s >/dev/null || true
-    as_user mkdir -p "$prefix/bin"
-    as_user ln -sfn ../Homebrew/bin/brew "$prefix/bin/brew"
-    echo "homebrew-setup: $(as_user "$prefix/bin/brew" --version | head -1) installed for $name"
-fi
+    as_user mkdir -p "$PREFIX/bin"
+    as_user ln -sfn ../Homebrew/bin/brew "$PREFIX/bin/brew"
+    drop_downloads
+    version=$(as_user "$PREFIX/bin/brew" --version)
+    echo "homebrew-setup: ${version%%$'\n'*} installed for $user"
+}
 
-# The bundle has its own marker, written only when every formula
-# installed: a failed or partial run is retried next boot, where bundle
-# skips what is already there. Never again after that, so a tool the user
-# uninstalled stays uninstalled.
-if [ ! -e "$bundled" ]; then
-    as_user env HOMEBREW_NO_AUTO_UPDATE=1 "$prefix/bin/brew" bundle install --file "$brewfile"
-    mkdir -p "${bundled%/*}"
-    touch "$bundled"
-    echo "homebrew-setup: $brewfile installed for $name"
-fi
+install_bundle() {
+    [ ! -e "$BUNDLE_MARKER" ] || return 0
+    as_user "$PREFIX/bin/brew" bundle install --file "$BREWFILE"
+    drop_downloads
+    mkdir -p "$(dirname "$BUNDLE_MARKER")"
+    touch "$BUNDLE_MARKER"
+    echo "homebrew-setup: $BREWFILE installed for $user"
+}
+
+main() {
+    resolve_user
+    install_homebrew
+    install_bundle
+}
+
+main "$@"

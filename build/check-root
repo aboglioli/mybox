@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Fails when the finished root holds what a public image must not ship: a
+# private key, an ssh host key or a machine id generated at build time, which
+# every box and every reader of the registry would share, and the backups the
+# account tools leave behind.
+#
+# Usage: check-root
+set -euo pipefail
+shopt -s inherit_errexit
+
+readonly TREES=(/etc /usr/share/factory/etc)
+readonly ACCOUNT_LEFTOVERS=(passwd- shadow- group- gshadow- subuid- subgid- .pwd.lock)
+
+problems=0
+
+report() {
+    echo "check-root: $*" >&2
+    problems=$((problems + 1))
+}
+
+check_no_private_keys() {
+    local tree=$1 file found
+    found=$(grep --recursive --binary-files=without-match --files-with-matches "PRIVATE KEY" "$tree" || true)
+    while IFS= read -r file; do
+        [ -z "$file" ] || report "$file holds a private key"
+    done <<< "$found"
+    found=$(find "$tree" -path '*/private-keys-v1.d/*' -type f)
+    while IFS= read -r file; do
+        [ -z "$file" ] || report "$file is a gpg private key"
+    done <<< "$found"
+}
+
+check_no_host_keys() {
+    local tree=$1 file found
+    [ -d "$tree/ssh" ] || return 0
+    found=$(find "$tree/ssh" -name 'ssh_host_*')
+    while IFS= read -r file; do
+        [ -z "$file" ] || report "$file is an ssh host key generated at build time"
+    done <<< "$found"
+}
+
+check_machine_id_is_unset() {
+    local tree=$1
+    [ -e "$tree/machine-id" ] || { report "$tree/machine-id is missing: boxes would start as a first boot"; return; }
+    [ ! -s "$tree/machine-id" ] || report "$tree/machine-id is set: every box would share it"
+}
+
+check_no_account_leftovers() {
+    local tree=$1 name
+    for name in "${ACCOUNT_LEFTOVERS[@]}"; do
+        [ ! -e "$tree/$name" ] || report "$tree/$name was left by the account tools"
+    done
+}
+
+main() {
+    local tree
+    for tree in "${TREES[@]}"; do
+        [ -d "$tree" ] || { report "$tree is missing"; continue; }
+        check_no_private_keys "$tree"
+        check_no_host_keys "$tree"
+        check_machine_id_is_unset "$tree"
+        check_no_account_leftovers "$tree"
+    done
+    [ "$problems" -eq 0 ] || exit 1
+    echo "check-root: ok"
+}
+
+main "$@"

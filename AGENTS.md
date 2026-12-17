@@ -13,7 +13,8 @@ The instance name is the box's hostname, container name and state directory
 
 ```
 Containerfile              base image: install and trim, then a flattened final stage
-build/                     the trim: packages to remove, the script, the library check
+build/                     the trim: packages to remove, the script, the library check;
+                           check-root, which refuses secrets baked into the image
 tests/                     one `*.test.sh` per behaviour, run against temporary directories
 mybox@.container           quadlet template (persistence is part of it, always on)
 container/*.conf           opt-in drop-ins, symlinked per box by `just install`
@@ -51,7 +52,7 @@ shellcheck (`-S warning`) over `system/usr/libexec/mybox/*`,
 packages; quadlet validation. Locally:
 
 ```bash
-shellcheck -S warning system/usr/libexec/mybox/* build/trim-root build/check-libraries tests/*.sh
+shellcheck -S warning system/usr/libexec/mybox/* build/trim-root build/check-libraries build/check-root tests/*.sh
 for test in tests/*.test.sh; do "$test"; done
 just --list
 /usr/lib/systemd/user-generators/podman-user-generator --dryrun | grep -A3 Loading
@@ -190,6 +191,10 @@ existing box that edited it will see.
 - Add or extend a test with every behaviour change of a script. A test runs the
   real script against a temporary directory, through the environment variables
   the script documents, and ends with `<name>: ok`. No shared helper files.
+- The image is public. Nothing generated at build time may be secret or
+  per-machine: no private key, no ssh host key, an empty `machine-id`. `build/check-root` fails the build on one; when
+  a package generates a secret at install time, delete it in the Containerfile
+  and teach the check to look for it.
 - Shell scripts: `set -euo pipefail`, explain *why* in comments, never a
   pipeline whose failure exit you rely on under `pipefail` (`getent` exits 2 on
   an unused uid).

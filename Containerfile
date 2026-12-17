@@ -96,6 +96,16 @@ RUN /build/trim-root /build/remove-packages.txt /etc/pacman.d/mybox-noextract.co
     /build/check-libraries /build/missing-libraries.txt && \
     rm -rf /build
 
+# pacman-key --init made a master key for this keyring, and its private half
+# would be in every copy of a public image: anyone could sign packages that
+# images built FROM this one accept. Checking signatures only needs the
+# public keyring. An image that adds a repository key of its own makes a new
+# keyring first: pacman-key --init && pacman-key --populate.
+RUN gpgconf --homedir /etc/pacman.d/gnupg --kill all && \
+    rm -rf /etc/pacman.d/gnupg/private-keys-v1.d /etc/pacman.d/gnupg/openpgp-revocs.d \
+           /etc/pacman.d/gnupg/S.* && \
+    rm -f /etc/passwd- /etc/shadow- /etc/group- /etc/gshadow- /etc/.pwd.lock
+
 # Start over from nothing: files deleted above would otherwise still ship in
 # the layers of the Arch base and of the install.
 FROM scratch
@@ -127,8 +137,11 @@ RUN sed -i -E 's/^(session[[:space:]]+)required([[:space:]]+pam_limits\.so)/\1op
         /etc/pam.d/su /etc/pam.d/su-l /etc/pam.d/system-auth /etc/pam.d/system-services && \
     ! grep -rqE '^session[[:space:]]+required[[:space:]]+pam_limits' /etc/pam.d
 
-# Wire units via 50-mybox.preset; pre-create machine-id so first boot
-# doesn't generate one (would fail under a persistent /var overlay).
+# Wire units via 50-mybox.preset. machine-id ships EMPTY: systemd then gives
+# each box an id of its own at its first start and writes it to the box's
+# /etc, where it stays. An id generated here would be the same in every box
+# of a public image. Empty, not absent or "uninitialized": those two mean
+# first boot, which would run the presets again inside the box.
 #
 # --global enable is the user-scope equivalent: it writes symlinks into
 # /etc/systemd/user/, which the factory snapshot below carries, so every
@@ -161,7 +174,8 @@ RUN systemctl preset-all && \
                               mybox-gui-sockets.service mybox-xwayland.service && \
     systemctl --global disable pipewire.socket pipewire.service && \
     systemd-sysusers && \
-    systemd-machine-id-setup
+    : > /etc/machine-id && \
+    rm -f /etc/passwd- /etc/shadow- /etc/group- /etc/gshadow- /etc/.pwd.lock
 
 # User linger is enabled at RUNTIME by mybox-user-setup (it knows the
 # configured user name) — a build-time /var/lib/systemd/linger marker
@@ -219,6 +233,9 @@ RUN rm -rf /usr/share/factory/etc /usr/share/factory/var && \
     mkdir -p /usr/share/factory && \
     cp -a /etc /usr/share/factory/etc && \
     cp -a /var /usr/share/factory/var
+
+# Nothing above may have left a secret that every box would share.
+RUN --mount=type=bind,source=build,target=/run/build /run/build/check-root
 
 LABEL org.opencontainers.image.title="mybox" \
       org.opencontainers.image.description="Minimal Arch Linux systemd-PID-1 OCI machine" \

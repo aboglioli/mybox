@@ -37,7 +37,7 @@ jobs:
           shopt -s globstar nullglob
           for f in system/usr/libexec/mybox/* system/usr/local/bin/mybox \
                    system/etc/profile.d/*.sh build/trim-root build/check-libraries \
-                   tests/*.sh; do
+                   build/check-root tests/*.sh; do
             [ -f "$f" ] || continue
             shellcheck -S warning "$f"
           done
@@ -152,6 +152,8 @@ jobs:
         # autoconf needs perl, and gdb loads Guile, which is kept for make.
         run: |
           podman run --rm "$IMAGE:latest" bash -ec '
+            # Signatures are checked without a private key in the keyring.
+            test ! -e /etc/pacman.d/gnupg/private-keys-v1.d
             pacman -Sy --noconfirm --needed autoconf gdb
             autoconf --version
             gdb --version

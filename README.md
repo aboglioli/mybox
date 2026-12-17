@@ -49,6 +49,10 @@ sudo mybox reset <path> # follow the image again for a path (restart to apply)
 mybox prune             # overrides that no longer override anything
 ```
 
+A box started on an image older than this change shares its machine id with
+every other such box. `sudo mybox reset /etc/machine-id` and a restart give it
+one of its own; its earlier journal stays on disk under the old id.
+
 `mybox list` marks each path `local` (the image has no such file), `changed`,
 `deleted`, or `same`: a copy equal to the image's file, which no longer
 follows the image until `sudo mybox prune apply` drops it.
@@ -305,6 +309,10 @@ just build-variant virt     # localhost/mybox-virt:local, used by 40-virt
 
 A box picks its image with an `Image=` line in a drop-in. Rebuild
 variants after every base update.
+
+The image carries the keys that verify Arch's packages, but not the private
+key of its keyring. A variant that adds a repository with a key of its own
+makes a new keyring first: `pacman-key --init && pacman-key --populate`.
 
 To try a package without building anything, add a drop-in with
 `[Container]` / `ReadOnly=false`: `sudo pacman -S` then writes to the

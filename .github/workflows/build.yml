@@ -36,10 +36,16 @@ jobs:
           sudo apt-get update && sudo apt-get install -y shellcheck
           shopt -s globstar nullglob
           for f in system/usr/libexec/mybox/* system/usr/local/bin/mybox \
-                   system/etc/profile.d/*.sh build/trim-root build/check-libraries; do
+                   system/etc/profile.d/*.sh build/trim-root build/check-libraries \
+                   tests/*.sh; do
             [ -f "$f" ] || continue
             shellcheck -S warning "$f"
           done
+
+      - name: Test the scripts
+        # Root for the tests that create overlay whiteouts: the runner does
+        # not let an unprivileged user namespace do it.
+        run: for test in tests/*.test.sh; do sudo "$test"; done
 
       - name: Build image
         # Revision/version labels answer "which commit built this image"
@@ -60,6 +66,7 @@ jobs:
             test -d /usr/share/factory/var
             test -x /usr/local/bin/mybox
             test -x /usr/libexec/mybox/user-setup
+            for command in etc-list etc-reset etc-prune; do test -x /usr/libexec/mybox/$command; done
 
             # PID 1 is the pre-init that assembles the root trees; if it
             # is missing or not executable the container cannot boot at

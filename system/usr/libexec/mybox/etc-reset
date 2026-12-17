@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Stops overriding paths of /etc, so they follow the image again. Takes
+# effect at the next restart of the box: the kernel does not promise a
+# coherent view of an overlay whose upper layer was edited under it, and only
+# the pre-init mounts it again.
+#
+# Usage: etc-reset <path-below-/etc>...
+# Environment: MYBOX_STATE (default /.mybox)
+set -euo pipefail
+shopt -s inherit_errexit
+
+readonly UPPER=${MYBOX_STATE:-/.mybox}/etc/diff
+
+die() {
+    echo "mybox: $*" >&2
+    exit 1
+}
+
+# Prints the path relative to /etc, or ends the script: nothing outside the
+# upper layer may be named.
+read_relative_path() {
+    local relative=${1#/}
+    relative=${relative#etc/}
+    [ -n "$relative" ] && [ "$relative" != etc ] || die "give a path below /etc"
+    case "/$relative/" in
+        *//* | */../* | */./*) die "refusing '$1': give a path below /etc, without . or .." ;;
+    esac
+    echo "$relative"
+}
+
+# A symlinked directory on the way would lead the removal out of the layer.
+require_path_inside_upper() {
+    local relative=$1 parent
+    parent=$(dirname "$relative")
+    while [ "$parent" != . ]; do
+        [ ! -L "$UPPER/$parent" ] || die "refusing '$relative': /etc/$parent is a symbolic link"
+        parent=$(dirname "$parent")
+    done
+}
+
+reset_path() {
+    local relative
+    relative=$(read_relative_path "$1")
+    require_path_inside_upper "$relative"
+    if [ ! -e "$UPPER/$relative" ] && [ ! -L "$UPPER/$relative" ]; then
+        echo "/etc/$relative is not changed in this box: it already comes from the image."
+        return
+    fi
+    rm -rf "${UPPER:?}/$relative"
+    echo "/etc/$relative will follow the image again."
+}
+
+main() {
+    local path
+    [ $# -gt 0 ] || die "usage: mybox reset <path-below-/etc>..."
+    [ -d "$UPPER" ] || die "$UPPER is missing: /etc is not the overlay"
+    [ -w "$UPPER" ] || die "run as root: sudo mybox reset ..."
+    for path in "$@"; do
+        reset_path "$path"
+    done
+    echo "Restart the box to apply; until then /etc may still show the old content."
+}
+
+main "$@"

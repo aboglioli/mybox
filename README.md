@@ -43,11 +43,15 @@ Nothing is seeded, so a newer image's `/etc` changes reach an existing box:
 Ask the box what it changed, and reset it without touching your data:
 
 ```bash
-mybox list          # /etc paths this box overrides or deleted
-mybox diff          # the same, with content, against the image
-mybox reset <path>  # follow the image again for one path (restart to apply)
-mybox prune         # drop overrides that no longer override anything
+mybox list              # what this box changed in /etc
+mybox diff              # /etc against the image, file by file
+sudo mybox reset <path> # follow the image again for a path (restart to apply)
+mybox prune             # overrides that no longer override anything
 ```
+
+`mybox list` marks each path `local` (the image has no such file), `changed`,
+`deleted`, or `same`: a copy equal to the image's file, which no longer
+follows the image until `sudo mybox prune apply` drops it.
 
 A factory reset of configuration is `rm -rf /srv/users/<uid>/<name>/etc/diff`
 while the box is stopped; `/home`, flatpaks and container images stay. If the
@@ -500,10 +504,10 @@ justfile. Put your own recipes in `*.just` files numbered 50-99.
 | Recipe | What it does |
 |---|---|
 | `version` | the mybox release and commit this box runs (also `IMAGE_VERSION` in `/etc/os-release`) |
-| `list` | what this box changed in `/etc`, by path — `changed` from the upper's files, `deleted` from its whiteouts |
-| `diff` | the same question with content, compared against the overlay's real lower |
-| `reset <path>` | stop overriding one `/etc` path so it follows the image again (restart to apply) |
-| `prune [apply]` | find overrides that no longer override anything |
+| `list` | what this box changed in `/etc`: files, links and deletions, each `local`, `changed`, `same` or `deleted` |
+| `diff` | `/etc` compared with the image's, file by file |
+| `reset <path>...` | stop overriding paths of `/etc` so they follow the image again (as root; restart to apply) |
+| `prune [apply]` | find overrides that no longer override anything; `apply` drops them (as root) |
 
 ## License
 

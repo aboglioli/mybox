@@ -14,11 +14,13 @@ The instance name is the box's hostname, container name and state directory
 ```
 Containerfile              base image: install and trim, then a flattened final stage
 build/                     the trim: packages to remove, the script, the library check
+tests/                     one `*.test.sh` per behaviour, run against temporary directories
 mybox@.container           quadlet template (persistence is part of it, always on)
 container/*.conf           opt-in drop-ins, symlinked per box by `just install`
 variants/                  images built FROM the base
 system/etc, system/usr     image tree (COPY'd); /etc is also the overlay lower
-  usr/libexec/mybox/       preinit, user-setup, homebrew-setup, flatpak-setup, link-gui-sockets
+  usr/libexec/mybox/       preinit, user-setup, homebrew-setup, flatpak-setup, link-gui-sockets,
+                           etc-list, etc-reset, etc-prune (behind the `mybox` recipes)
   usr/share/mybox/         Brewfile, just/ (in-container recipes), user-groups.d/
 justfile                   build + install/drive the quadlet on the host
 .github/workflows/build.yml
@@ -44,12 +46,13 @@ justfile                   build + install/drive the quadlet on the host
 
 CI (`build.yml`) runs on PRs and pushes and only publishes on tags:
 shellcheck (`-S warning`) over `system/usr/libexec/mybox/*`,
-`system/usr/local/bin/mybox`, `system/etc/profile.d/*.sh` and the scripts in
-`build/`; image build; smoke test; virt variant build; reinstall of trimmed
+`system/usr/local/bin/mybox`, `system/etc/profile.d/*.sh`, the scripts in
+`build/` and the tests; the tests; image build; smoke test; virt variant build; reinstall of trimmed
 packages; quadlet validation. Locally:
 
 ```bash
-shellcheck -S warning system/usr/libexec/mybox/* build/trim-root build/check-libraries
+shellcheck -S warning system/usr/libexec/mybox/* build/trim-root build/check-libraries tests/*.sh
+for test in tests/*.test.sh; do "$test"; done
 just --list
 /usr/lib/systemd/user-generators/podman-user-generator --dryrun | grep -A3 Loading
 ```
@@ -113,8 +116,8 @@ and copies the result, because a deletion in a later layer frees nothing.
   The host account creates only `home/` and `srv/`.
 - The pristine lower is reachable inside at `/run/mybox/lower/etc`.
   `mybox list` / `diff` / `reset` / `prune` work from it. A deleted image file
-  is a **whiteout** (char device 0:0), so `find -type f` on the upper misses
-  deletions.
+  is a **whiteout** (char device 0:0) and much of `/etc` is symbolic links
+  (enabled units, the timezone), so `find -type f` on the upper misses both.
 - Host tooling sees the image's `/etc`, not the box's: `podman exec -u <name>`
   fails for the runtime user. Resolve the name inside (`runuser`, or the uid).
 - The journal is persistent on purpose: `/var` owns `/var/log/journal`.
@@ -180,6 +183,13 @@ existing box that edited it will see.
 - Two boxes on one host need different `PublishPort=` host ports.
 - In-container CLI: `mybox` scans `/usr/share/mybox/just/*.just`. Slots 00-49
   ship with the image, 50-99 are local additions.
+- A recipe that takes arguments is one line calling a script in
+  `usr/libexec/mybox` with `"$@"`. Never write an argument into a recipe as
+  `{{name}}`: just pastes it into the shell text, where a quote or a semicolon
+  runs as a command. Scripts are linted and tested; recipe bodies are neither.
+- Add or extend a test with every behaviour change of a script. A test runs the
+  real script against a temporary directory, through the environment variables
+  the script documents, and ends with `<name>: ok`. No shared helper files.
 - Shell scripts: `set -euo pipefail`, explain *why* in comments, never a
   pipeline whose failure exit you rely on under `pipefail` (`getent` exits 2 on
   an unused uid).

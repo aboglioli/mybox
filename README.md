@@ -279,13 +279,21 @@ start.
 | services | nested quadlets or user units |
 | system packages | a variant image |
 
-The base ships `base-devel` and keeps headers, so cgo, Rust linking and
-native modules compile out of the box.
+The base ships gcc, make, pkgconf, python and the headers, so cgo, Rust
+linking, native modules and tree-sitter parsers compile out of the box. Perl,
+autotools and debuggers are not included: take them from Homebrew, or from
+pacman in a variant.
 
 **Variants** are Containerfiles under `variants/` that start `FROM` the
 base. The base pins Arch to one snapshot date and keeps that mirrorlist,
 so `pacman -Sy <pkg>` in a variant never partially upgrades it. Only the
 added layers take extra disk.
+
+The base is trimmed: packages nothing in a box uses are removed, and some
+files of the others (static libraries, language-binding sources, translator
+tools) are left out. Pacman installs a removed package again when something
+needs it. Left-out files are listed in `/etc/pacman.d/mybox-noextract.conf`,
+which also says how to get them back.
 
 ```bash
 just build-variant virt     # localhost/mybox-virt:local, used by 40-virt
@@ -417,7 +425,8 @@ not work: rootless cannot become DRM master or open virtual terminals.
 **Intel, AMD and nouveau** need no drop-in beyond `20-gpu`: their
 drivers talk to a stable kernel interface, so the image ships their
 userland (mesa, the Vulkan drivers, VA-API) and it works with any recent
-host kernel. Only NVIDIA's proprietary driver has to come from the host.
+host kernel. Intel graphics older than Skylake get OpenGL and video decode but
+no Vulkan. Only NVIDIA's proprietary driver has to come from the host.
 
 **Choosing a GPU.** Apps render on the GPU the compositor uses, like any
 desktop app — on a laptop usually the integrated one. Send a single app to

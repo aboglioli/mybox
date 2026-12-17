@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y shellcheck
           shopt -s globstar nullglob
           for f in system/usr/libexec/mybox/* system/usr/local/bin/mybox \
-                   system/etc/profile.d/*.sh; do
+                   system/etc/profile.d/*.sh build/trim-root build/check-libraries; do
             [ -f "$f" ] || continue
             shellcheck -S warning "$f"
           done
@@ -100,7 +100,14 @@ jobs:
             # /usr is read-only at run time, so everything a user compiles
             # with must already be in the image: the toolchain, and the
             # pinned archive snapshot variants install from.
-            command -v gcc g++ make pkgconf >/dev/null
+            command -v gcc g++ make pkgconf python3 >/dev/null
+            python3 -c "import ssl, sqlite3, venv, ensurepip"
+
+            # Trimmed at build time (build/trim-root). Present again means
+            # the trim did not run or the image was not flattened.
+            for p in perl criu gstreamer libvips; do ! pacman -Qq "$p" 2>/dev/null; done
+            test ! -e /usr/bin/podman-remote
+            test ! -e /usr/share/gir-1.0/GLib-2.0.gir
 
             # CLI and dev tools come from Homebrew, not the image.
             test -f /usr/share/mybox/Brewfile
@@ -131,6 +138,17 @@ jobs:
         run: |
           podman build --build-arg BASE="$IMAGE:latest" \
             -t localhost/mybox-virt:ci variants/virt
+
+      - name: Install packages the trim removed
+        # Images built FROM this one install more with pacman. What the trim
+        # removed has to come back, complete, when a package needs it:
+        # autoconf needs perl, and gdb loads Guile, which is kept for make.
+        run: |
+          podman run --rm "$IMAGE:latest" bash -ec '
+            pacman -Sy --noconfirm --needed autoconf gdb
+            autoconf --version
+            gdb --version
+          '
 
       - name: Validate the quadlet
         # mybox@.container carries the mandatory state binds, so a syntax
@@ -193,5 +211,6 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           podman tag "$IMAGE:latest" "$IMAGE:$TAG"
           podman login ghcr.io -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
-          podman push "$IMAGE:$TAG"
-          podman push "$IMAGE:latest"
+          # zstd downloads smaller and unpacks faster than the default gzip.
+          podman push --compression-format zstd --compression-level 15 "$IMAGE:$TAG"
+          podman push --compression-format zstd --compression-level 15 "$IMAGE:latest"

@@ -12,7 +12,8 @@ The instance name is the box's hostname, container name and state directory
 (`/srv/users/<uid>/<name>`). Layout:
 
 ```
-Containerfile              base image
+Containerfile              base image: install and trim, then a flattened final stage
+build/                     the trim: packages to remove, the script, the library check
 mybox@.container           quadlet template (persistence is part of it, always on)
 container/*.conf           opt-in drop-ins, symlinked per box by `just install`
 variants/                  images built FROM the base
@@ -43,11 +44,12 @@ justfile                   build + install/drive the quadlet on the host
 
 CI (`build.yml`) runs on PRs and pushes and only publishes on tags:
 shellcheck (`-S warning`) over `system/usr/libexec/mybox/*`,
-`system/usr/local/bin/mybox` and `system/etc/profile.d/*.sh`; image build;
-smoke test; virt variant build; quadlet validation. Locally:
+`system/usr/local/bin/mybox`, `system/etc/profile.d/*.sh` and the scripts in
+`build/`; image build; smoke test; virt variant build; reinstall of trimmed
+packages; quadlet validation. Locally:
 
 ```bash
-shellcheck -S warning system/usr/libexec/mybox/*
+shellcheck -S warning system/usr/libexec/mybox/* build/trim-root build/check-libraries
 just --list
 /usr/lib/systemd/user-generators/podman-user-generator --dryrun | grep -A3 Loading
 ```
@@ -67,7 +69,33 @@ These are deliberate. Do not "fix" them.
 | `Network=pasta` | on | Works rootless on myosi. `slirp4netns` is gone in podman 6 |
 | `SecurityLabelDisable=true` | the one open security item | `container_t` is denied the GPU nodes and breaks systemd's boot |
 | No `mybox status`-style first-boot progress | declined | The journal and `journalctl -u mybox-homebrew` are enough |
+| pacman stays in the image | accepted | About 13 MB, and it is what makes the image a base for others. In a box it installs nothing, because `/usr` is read-only |
+| Guile's 56 MB stay for `make` | accepted | make links it. Deleting its files while pacman lists it as installed makes gdb crash in an image that adds gdb; they compress to 9 MB |
 | No gamemode, no streaming server | not shipped | rootless nice limit is 0; `/dev/uinput` is host-global |
+
+## Image size
+
+The `packages` stage installs and trims; the final image starts `FROM scratch`
+and copies the result, because a deletion in a later layer frees nothing.
+
+- **Whole packages** go through `build/remove-packages.txt` with `pacman -Rdd`,
+  so the database stays true and an image built `FROM` mybox gets them back as
+  a dependency. Orphans go with them and are not listed. `pacman -Dk` reports
+  the removed ones as missing; that is expected.
+- **Files** of a package that stays go through the NoExtract rules in
+  `system/etc/pacman.d/mybox-noextract.conf`. Pacman still lists that package as
+  installed and never restores the files by itself, so leave out only what no
+  other package could need.
+- `build/check-libraries` fails the build when something cannot load. Add a line
+  to `build/missing-libraries.txt` only with the reason it is fine. It sees linked
+  libraries, not scripts, plugins opened by name or data files: boot a box and try
+  the feature as well.
+- Hard links become symlinks in the trim, because a copy between stages writes
+  every name as its own file.
+- Config and units are layers on top of the flattened root, so changing them does
+  not rebuild it. Do not delete or rewrite large files there.
+- Measure with `podman save <image> | wc -c`; `podman images` can count a layer
+  twice.
 
 ## Invariants of the root model
 
@@ -170,6 +198,7 @@ existing box that edited it will see.
   are kept. Mesa drivers for Intel/AMD/nouveau and `prime-run`; host udev
   database mounted so tools find the GPUs; `mybox version`.
 - Box user defaults to the host account name (`MYBOX_HOST_USER`).
+- Image trimmed and flattened, from 1.96 GB to 1.33 GB; pushed with zstd.
 
 ## Open items
 

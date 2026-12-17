@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Fail when a program or library in this root needs a shared library the root
+# does not have: packages are removed past pacman's dependency check, so this
+# is what tells an unused dependency from a needed one.
+#
+# Usage: check-libraries <allowed-list>
+set -euo pipefail
+shopt -s inherit_errexit
+export LC_ALL=C
+
+readonly ALLOWED=$1
+
+# ldd fails on scripts and static programs; those have nothing to resolve.
+missing_libraries() {
+    local file libraries library _
+    while IFS= read -r -d '' file; do
+        libraries=$(ldd "$file" 2>/dev/null) || continue
+        while read -r library _; do
+            printf '%s %s\n' "$file" "$library"
+        done < <(sed -n '/=> not found/p' <<<"$libraries")
+    done < <(find /usr/bin /usr/lib /usr/local -xdev -type f \
+                  \( -perm /111 -o -name '*.so*' \) ! -path '/usr/lib/gcc/*' -print0)
+}
+
+# The check itself must work, or an empty result would pass everything.
+[[ $(ldd /usr/bin/bash) == *libc.so* ]] || { echo "check-libraries: ldd does not work here" >&2; exit 1; }
+
+found=$(missing_libraries | sort -u)
+unexpected=$(comm -23 <(printf '%s\n' "$found") <(sed -E 's/[[:space:]]*#.*//; /^$/d' "$ALLOWED" | sort -u))
+if [ -n "$unexpected" ]; then
+    echo "check-libraries: programs or libraries that cannot load:" >&2
+    echo "$unexpected" >&2
+    exit 1
+fi
+echo "check-libraries: ok"

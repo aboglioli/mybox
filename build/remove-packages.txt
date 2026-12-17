@@ -1,0 +1,28 @@
+# Packages removed again after the install. A package that stays declares each
+# of them as a dependency, but nothing a box does needs it at run time.
+# Removed through pacman, so its database stays true: an image built FROM
+# mybox gets any of them back as soon as a package it installs needs it.
+# What only these needed goes with them and is not listed.
+# One name per line; a name that is not installed fails the build.
+
+# git's send-email, svn and cvs bridges.
+perl
+perl-error
+perl-mailtools
+
+# Checkpoint and restore of containers, which rootless podman cannot do.
+criu
+
+# flatpak's developer scripts (flatpak-bisect, flatpak-coredumpctl).
+python-gobject
+
+# Image formats of appstream's catalog builder and of an image loader.
+libvips
+libjxl
+
+# The desktop portal's check of sound files sent along with a notification.
+gst-plugins-base-libs
+gstreamer
+
+# Names of countries and languages, for choosers no program here has.
+iso-codes

@@ -224,6 +224,10 @@ existing box that edited it will see.
 - **A recipe with logic is a script with a test**; the recipe only calls it. In
   the box the scripts are in `usr/libexec/mybox`, on the host in `host/`.
   Scripts are linted and tested; recipe bodies are neither.
+- A value that two files must agree on but cannot share (the image name, the
+  state path, the uid, the sshd port, a marker a unit tests and a script
+  writes, where brew lives) is stated on each side and compared by
+  `tests/agreement.test.sh`. Add the pair there when you add such a value.
 - Add or extend a test with every behaviour change of a script. A test runs the
   real script against a temporary directory, through the environment variables
   the script documents, with stubs only for tools that need privileges

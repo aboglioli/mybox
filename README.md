@@ -44,7 +44,8 @@ Ask the box what it changed, and reset it without touching your data:
 
 ```bash
 mybox list              # what this box changed in /etc
-mybox diff              # /etc against the image, file by file
+mybox diff              # every name in /etc that differs from the image's
+mybox diff <path>       # one file, as a diff against the image's
 sudo mybox reset <path> # follow the image again for a path (restart to apply)
 mybox prune             # overrides that no longer override anything
 ```
@@ -515,7 +516,7 @@ justfile. Put your own recipes in `*.just` files numbered 50-99.
 |---|---|
 | `version` | the mybox release and commit this box runs (also `IMAGE_VERSION` in `/etc/os-release`) |
 | `list` | what this box changed in `/etc`: files, links and deletions, each `local`, `changed`, `same` or `deleted` |
-| `diff` | `/etc` compared with the image's, file by file |
+| `diff [path]` | every name in `/etc` that differs from the image's, or one file as a diff |
 | `reset <path>...` | stop overriding paths of `/etc` so they follow the image again (as root; restart to apply) |
 | `prune [apply]` | find overrides that no longer override anything; `apply` drops them (as root) |
 

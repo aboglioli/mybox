@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Shows how /etc differs from the image's: one file as a unified diff, or the
+# names of everything that differs. Differences are the expected answer, so
+# only a comparison that could not be made fails.
+#
+# The names are compared without following links: /etc holds links to runtime
+# paths, and following them buries the answer under "No such file".
+#
+# Usage: etc-diff [<path-below-/etc>]
+# Environment: MYBOX_LOWER (default /run/mybox/lower), MYBOX_ETC (default /etc)
+set -uo pipefail
+
+readonly LOWER=${MYBOX_LOWER:-/run/mybox/lower}/etc
+readonly ETC=${MYBOX_ETC:-/etc}
+
+die() {
+    echo "mybox: $*" >&2
+    exit 1
+}
+
+main() {
+    local relative=${1:-} status=0
+    [ $# -le 1 ] || die "usage: mybox diff [<path-below-/etc>]"
+    [ -d "$LOWER" ] || die "$LOWER is missing: cannot compare with the image"
+    relative=${relative#/}
+    relative=${relative#etc/}
+    case "/$relative/" in
+        */../* | */./*) die "refusing '$1': give a path below /etc, without . or .." ;;
+    esac
+    if [ -n "$relative" ]; then
+        diff -u "$LOWER/$relative" "$ETC/$relative" || status=$?
+    else
+        diff -rq --no-dereference "$LOWER" "$ETC" || status=$?
+    fi
+    [ "$status" -le 1 ]
+}
+
+main "$@"

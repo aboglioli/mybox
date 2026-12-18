@@ -21,12 +21,13 @@ variants/<name>/           an image built FROM the base: its Containerfile and, 
 system/etc, system/usr     image tree (COPY'd); /etc is also the overlay lower
   etc/systemd/system/      links to /dev/null: the units that are masked
   usr/libexec/mybox/       preinit, user-setup, homebrew-setup, flatpak-setup, link-gui-sockets,
-                           etc-list, etc-reset, etc-prune (behind the `mybox` recipes)
+                           etc-list, etc-diff, etc-reset, etc-prune (behind the `mybox` recipes)
   usr/share/mybox/         Brewfile, just/ (in-container recipes), user-groups.d/
 tests/                     one `*.test.sh` per behaviour, against temporary directories; `just check`
 tests/image/               checks of a built image: check-image.sh runs the scripts of inside/ in a
                            container of it, check-boot.sh boots a box
-justfile                   build, check, and install/drive the quadlet on the host
+host/                      what the host recipes run: install-box, sync-boxes, box-status
+justfile                   build, check, and install/drive the quadlet on the host; recipes only call
 .github/workflows/build.yml
 ```
 
@@ -219,8 +220,9 @@ existing box that edited it will see.
 - A recipe never writes one of its parameters into its text as `{{name}}`: just
   pastes it into the shell, where a quote or a semicolon runs as a command.
   Both justfiles set `positional-arguments`; a recipe reads `"$1"` or `"$@"`.
-  In the box, a recipe that takes arguments is one line calling a script in
-  `usr/libexec/mybox`. `tests/recipes.test.sh` fails on a spliced parameter.
+  `tests/recipes.test.sh` fails on a spliced parameter.
+- **A recipe with logic is a script with a test**; the recipe only calls it. In
+  the box the scripts are in `usr/libexec/mybox`, on the host in `host/`.
   Scripts are linted and tested; recipe bodies are neither.
 - Add or extend a test with every behaviour change of a script. A test runs the
   real script against a temporary directory, through the environment variables

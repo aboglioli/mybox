@@ -13,18 +13,10 @@
 list:
     @/usr/libexec/mybox/etc-list
 
-# Compare /etc with the image's, file by file.
+# Compare /etc with the image's: every name that differs, or one file as a diff.
 [group('system')]
-diff:
-    #!/usr/bin/env bash
-    set -uo pipefail
-    lower=/run/mybox/lower/etc
-    [[ -d $lower ]] || { echo "no published lower for /etc" >&2; exit 1; }
-    # --no-dereference: /etc holds links to runtime paths, and following
-    # them buries the report under "No such file or directory".
-    diff -rq --no-dereference "$lower" /etc
-    # diff exits 1 when files differ, which is the normal outcome here.
-    [[ $? -le 1 ]]
+diff *path:
+    @/usr/libexec/mybox/etc-diff "$@"
 
 # Stop overriding paths of /etc so they follow the image again. Needs a restart.
 [group('system')]

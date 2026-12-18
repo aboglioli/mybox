@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Prints the state of the unit and of the container of every installed box.
+#
+# Usage: box-status
+# Environment: MYBOX_QUADLET_DIR (default $XDG_CONFIG_HOME/containers/systemd, else ~/.config/...)
+set -uo pipefail
+shopt -s nullglob
+
+readonly QUADLETS=${MYBOX_QUADLET_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd}
+
+main() {
+    local file name unit container
+    printf '%-20s %-10s %s\n' BOX UNIT CONTAINER
+    # mybox@?*: the template itself, mybox@.container, is not a box.
+    for file in "$QUADLETS"/mybox@?*.container; do
+        name=$(basename "$file" .container)
+        name=${name#mybox@}
+        # is-active prints the state and fails for every state but active.
+        unit=$(systemctl --user is-active "mybox@$name.service")
+        container=$(podman ps --all --filter "name=^$name$" --format '{{.Status}}  {{.Image}}')
+        printf '%-20s %-10s %s\n' "$name" "$unit" "${container:--}"
+    done
+}
+
+main "$@"

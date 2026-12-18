@@ -177,7 +177,8 @@ check_etc_commands() {
     guest "writing to /etc works" 'echo box > /etc/check-boot.conf && echo LANG=C.UTF-8 > /etc/locale.conf && rm /etc/inputrc'
     as_user "mybox list shows what the box changed" 'listing=$(mybox list); for line in "local    check-boot.conf" "changed  locale.conf" "deleted  inputrc" "changed  passwd"; do grep -qxF "$line" <<< "$listing" || exit 1; done'
     as_user "mybox reset refuses to run without root" '! mybox reset /etc/locale.conf'
-    as_user "mybox diff and prune run" 'mybox diff; mybox prune'
+    as_user "mybox diff names what differs and shows one file" 'mybox diff | grep -q check-boot.conf && mybox diff /etc/locale.conf | grep -qx "+LANG=C.UTF-8"'
+    as_user "mybox prune runs" 'mybox prune'
 }
 
 check_first_boot() {

@@ -42,6 +42,10 @@ jobs:
           echo "$JUST_SHA256  $archive" | sha256sum --check
           sudo tar -xzf "$archive" -C /usr/local/bin just
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # More subordinate ids than the usual 65536, so that podman
+          # inside the box has ids of its own to map.
+          sudo usermod --add-subuids 200000-1999999 --add-subgids 200000-1999999 "$USER"
+          podman system migrate
 
       - name: Lint the scripts and run the tests
         run: just check

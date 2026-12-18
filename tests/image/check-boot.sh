@@ -32,6 +32,8 @@ readonly IMAGE=${MYBOX_IMAGE:-ghcr.io/aboglioli/mybox:latest}
 readonly BOX=mybox-check-$$
 readonly BOOT_TIMEOUT_SECONDS=180
 readonly HOMEBREW_TIMEOUT_SECONDS=2400
+# The box's own 100000 ids below the range user-setup gives the login user, and that range.
+readonly NESTED_PODMAN_IDS=165536
 
 # The state directory of the box, set by main; cleanup removes it.
 STATE=
@@ -137,13 +139,26 @@ read_from_guest() {
     podman exec "$BOX" bash -c "$1"
 }
 
+# Podman inside maps the user's subordinate ids, 100000 to 165535, and they
+# exist in the box only when the host account has more subordinate ids than
+# those. An account with the usual 65536 cannot run it, whatever the image.
+check_nested_podman() {
+    local mapped_ids
+    mapped_ids=$(read_from_guest 'awk "{ ids += \$3 } END { print ids }" /proc/self/uid_map')
+    if [ "$mapped_ids" -lt "$NESTED_PODMAN_IDS" ]; then
+        echo "skip  rootless podman for the user: this host account gives the box $mapped_ids ids, it needs $NESTED_PODMAN_IDS"
+        return
+    fi
+    as_user "rootless podman works for the user" 'podman info'
+}
+
 check_login_user() {
     guest "a login user owns uid 1000" 'id -nu 1000'
     guest "the user is in wheel and the device groups" 'groups=" $(id -nG 1000) "; for group in wheel video render input audio kvm; do [[ $groups == *" $group "* ]] || exit 1; done'
     guest "the user's service directory is its own" '[ "$(stat -c %u /srv/users/1000)" = 1000 ]'
     guest "linger is enabled and the user manager runs" '[ -e "/var/lib/systemd/linger/$(id -nu 1000)" ] && systemctl is-active --quiet user@1000.service'
     as_user "the user has sudo without a password" 'sudo -n true'
-    as_user "rootless podman works for the user" 'podman info'
+    check_nested_podman
     guest "sshd is running" 'systemctl is-active --quiet sshd.service'
 }
 

@@ -177,8 +177,14 @@ check_etc_commands() {
     guest "writing to /etc works" 'echo box > /etc/check-boot.conf && echo LANG=C.UTF-8 > /etc/locale.conf && rm /etc/inputrc'
     as_user "mybox list shows what the box changed" 'listing=$(mybox list); for line in "local    check-boot.conf" "changed  locale.conf" "deleted  inputrc" "changed  passwd"; do grep -qxF "$line" <<< "$listing" || exit 1; done'
     as_user "mybox reset refuses to run without root" '! mybox reset /etc/locale.conf'
-    as_user "mybox diff names what differs and shows one file" 'mybox diff | grep -q check-boot.conf && mybox diff /etc/locale.conf | grep -qx "+LANG=C.UTF-8"'
-    as_user "mybox prune runs" 'mybox prune'
+    as_user "mybox diff names what differs and what it may not read" 'differences=$(mybox diff) && grep -q check-boot.conf <<< "$differences" && grep -qxF "Not compared: /etc/sudoers" <<< "$differences"'
+    as_user "mybox diff shows one file, also one only the box has" 'mybox diff /etc/locale.conf | grep -qx "+LANG=C.UTF-8" && mybox diff /etc/check-boot.conf | grep -qx "+box"'
+    as_user "mybox diff says that one file needs root" '! complaint=$(mybox diff /etc/sudoers 2>&1) && [ "$complaint" = "mybox: /etc/sudoers needs root to be read: sudo mybox diff /etc/sudoers" ]'
+    guest "root copies up a file and a directory that the user may not read" 'touch /etc/sudoers /etc/ssl/private/check-boot'
+    as_user "mybox list marks what the user may not read" 'listing=$(mybox list) && grep -qxF "denied   sudoers" <<< "$listing" && grep -qxF "denied   ssl/private/" <<< "$listing"'
+    guest "mybox list tells root their state" 'listing=$(mybox list) && grep -qxF "same     sudoers" <<< "$listing" && grep -qxF "local    ssl/private/check-boot" <<< "$listing"'
+    as_user "mybox prune leaves alone what the user may not read" 'pruning=$(mybox prune) && ! grep -q sudoers <<< "$pruning"'
+    guest "mybox diff compares everything for root" 'differences=$(mybox diff 2>&1) && ! grep -q "Not compared" <<< "$differences"'
 }
 
 check_first_boot() {

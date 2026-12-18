@@ -6,6 +6,8 @@
 #   same     a copy that equals the image's file; it no longer follows the
 #            image, and `mybox prune` drops it
 #   deleted  a file of the image that was removed here
+#   denied   a file, or a directory with all it holds, that this user may not
+#            read. Root sees its state: sudo mybox list
 #
 # Symbolic links count as files: enabling a unit or setting the timezone
 # changes nothing else. A deletion is an overlayfs whiteout, a character
@@ -19,9 +21,12 @@ shopt -s inherit_errexit
 readonly UPPER=${MYBOX_STATE:-/.mybox}/etc/diff
 readonly LOWER=${MYBOX_LOWER:-/run/mybox/lower}/etc
 
+# A directory is listed, with a closing slash, only when it cannot be entered.
 state_of() {
     local relative=$1
-    if [ -c "$UPPER/$relative" ]; then
+    if [[ $relative == */ ]]; then
+        echo denied
+    elif [ -c "$UPPER/$relative" ]; then
         echo deleted
     elif [ ! -e "$LOWER/$relative" ] && [ ! -L "$LOWER/$relative" ]; then
         echo local
@@ -31,6 +36,8 @@ state_of() {
         else
             echo changed
         fi
+    elif [ ! -r "$UPPER/$relative" ] || [ ! -r "$LOWER/$relative" ]; then
+        echo denied
     elif cmp --silent "$UPPER/$relative" "$LOWER/$relative"; then
         echo same
     else
@@ -39,14 +46,19 @@ state_of() {
 }
 
 main() {
-    local relative entries
+    local relative entries state is_complete=true
     [ -d "$UPPER" ] || { echo "mybox: $UPPER is missing: /etc is not the overlay" >&2; exit 1; }
     [ -d "$LOWER" ] || { echo "mybox: $LOWER is missing: cannot compare with the image" >&2; exit 1; }
-    entries=$(cd "$UPPER" && find . -mindepth 1 \( -type f -o -type l -o -type c \) -printf '%P\n' | sort)
+    entries=$(cd "$UPPER" && find . -mindepth 1 \
+        \( -type d ! \( -readable -executable \) -printf '%P/\n' -prune \) -o \
+        \( \( -type f -o -type l -o -type c \) -printf '%P\n' \) | sort)
     [ -n "$entries" ] || return 0
     while IFS= read -r relative; do
-        printf '%-8s %s\n' "$(state_of "$relative")" "$relative"
+        state=$(state_of "$relative")
+        [ "$state" != denied ] || is_complete=false
+        printf '%-8s %s\n' "$state" "$relative"
     done <<< "$entries"
+    "$is_complete" || echo "mybox: what is marked denied needs root to be read: run this with sudo" >&2
 }
 
 main "$@"

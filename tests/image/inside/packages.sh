@@ -12,9 +12,18 @@ fail() {
     exit 1
 }
 
+# pacman's own words are the only account of a failed download or signature.
+install_on_top() {
+    local output
+    output=$(pacman -Sy --noconfirm --needed "$@" 2>&1) || {
+        echo "$output" >&2
+        fail "pacman cannot install on top of the image"
+    }
+}
+
 main() {
     [ ! -e /etc/pacman.d/gnupg/private-keys-v1.d ] || fail "the keyring holds a private key"
-    pacman -Sy --noconfirm --needed autoconf gdb > /dev/null || fail "pacman cannot install on top of the image"
+    install_on_top autoconf gdb
     autoconf --version > /dev/null || fail "autoconf does not run"
     gdb --version > /dev/null || fail "gdb does not run"
     echo "packages: ok"

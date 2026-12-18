@@ -31,7 +31,8 @@ output=$("$DIFF") || fail "differences in the tree are reported as a failure"
 [[ $output == *ssh/changed* && $output == *added* && $output != *same* ]] || fail "the tree comparison is wrong: $output"
 [[ $output != *runtime-link* ]] || fail "a link to a runtime path was followed: $output"
 
-if "$DIFF" missing > /dev/null 2>&1; then fail "a file that is in neither tree compares"; fi
+if output=$("$DIFF" missing 2>&1); then fail "a file that is in neither tree compares"; fi
+[[ $output == *"No such file"* && $output != *root* ]] || fail "a missing file is explained wrongly: $output"
 if "$DIFF" one two > /dev/null 2>&1; then fail "two paths were accepted"; fi
 ln -s "$WORK/outside-of-etc" "$WORK/outside"
 if output=$("$DIFF" ../outside 2>&1); then fail "a path outside /etc was compared"; fi

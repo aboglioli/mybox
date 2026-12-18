@@ -133,6 +133,10 @@ and copies the result, because a deletion in a later layer frees nothing.
   `mybox list` / `diff` / `reset` / `prune` work from it. A deleted image file
   is a **whiteout** (char device 0:0) and much of `/etc` is symbolic links
   (enabled units, the timezone), so `find -type f` on the upper misses both.
+- `list`, `diff` and `prune` are run by the login user, who may not read all
+  of `/etc`. They answer for the rest and name what they left out (`denied`,
+  `Not compared:`); they never guess a state for a file they could not read.
+  `tests/etc-without-root.test.sh` covers it, and it must run without root.
 - Host tooling sees the image's `/etc`, not the box's: `podman exec -u <name>`
   fails for the runtime user. Resolve the name inside (`runuser`, or the uid).
 - The journal is persistent on purpose: `/var` owns `/var/log/journal`.

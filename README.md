@@ -58,6 +58,11 @@ one of its own; its earlier journal stays on disk under the old id.
 `deleted`, or `same`: a copy equal to the image's file, which no longer
 follows the image until `sudo mybox prune apply` drops it.
 
+Some of `/etc` is for root only (`sudoers`, `shadow`, the ssh host keys).
+Without `sudo`, `list` marks such a path `denied`, `diff` ends with a line
+`Not compared: <path>` for each, and `prune` leaves them alone. With `sudo`
+they see everything.
+
 A factory reset of configuration is `rm -rf /srv/users/<uid>/<name>/etc/diff`
 while the box is stopped; `/home`, flatpaks and container images stay. If the
 pre-init cannot assemble a tree it fails the unit rather than boot degraded;
@@ -515,7 +520,7 @@ justfile. Put your own recipes in `*.just` files numbered 50-99.
 | Recipe | What it does |
 |---|---|
 | `version` | the mybox release and commit this box runs (also `IMAGE_VERSION` in `/etc/os-release`) |
-| `list` | what this box changed in `/etc`: files, links and deletions, each `local`, `changed`, `same` or `deleted` |
+| `list` | what this box changed in `/etc`: files, links and deletions, each `local`, `changed`, `same` or `deleted`; `denied` is what only root may read |
 | `diff [path]` | every name in `/etc` that differs from the image's, or one file as a diff |
 | `reset <path>...` | stop overriding paths of `/etc` so they follow the image again (as root; restart to apply) |
 | `prune [apply]` | find overrides that no longer override anything; `apply` drops them (as root) |

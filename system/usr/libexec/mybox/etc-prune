@@ -2,7 +2,7 @@
 # Finds overrides in /etc that no longer override anything, and drops them
 # when asked to: a copy that equals the image's file, which only keeps that
 # file from following later images, and a deletion of a file the image no
-# longer ships.
+# longer ships. What this user may not read is left alone: etc-list says so.
 #
 # Usage: etc-prune [apply]
 # Environment: MYBOX_STATE (default /.mybox), MYBOX_LOWER (default /run/mybox/lower)

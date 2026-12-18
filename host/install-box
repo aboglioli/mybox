@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Installs the quadlet template and one box with its drop-ins, as symbolic
+# links into this checkout, then reloads the user manager.
+#
+# Links, so the installed units are always the repository's: edit, then
+# restart. Install from the checkout you keep. One you delete later leaves
+# dangling links, and switching its branch changes the box at its next restart.
+#
+# The set of drop-ins is the whole truth: a link to a drop-in that is no
+# longer in it is removed. Only links are managed. A real file is the user's,
+# even under the name of a shipped drop-in: it replaces that drop-in and is
+# never overwritten or removed.
+#
+# Usage: install-box <name> [<drop-in>... | +<drop-in>...]
+#   no drop-ins   the default set
+#   +<drop-in>    the default set and these
+#   <drop-in>     exactly these
+# Environment: MYBOX_DROPINS (the default set),
+#              MYBOX_QUADLET_DIR (default $XDG_CONFIG_HOME/containers/systemd, else ~/.config/...)
+set -euo pipefail
+shopt -s inherit_errexit nullglob
+
+SOURCE=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
+readonly SOURCE
+readonly QUADLETS=${MYBOX_QUADLET_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd}
+readonly DEFAULT_DROP_INS=${MYBOX_DROPINS:-01-boot 05-user 20-gpu 30-nvidia 85-ports}
+
+# The drop-ins this box gets, set once by select_drop_ins.
+drop_ins=()
+
+die() {
+    echo "mybox: $*" >&2
+    exit 1
+}
+
+# The name is also the hostname of the box.
+require_hostname() {
+    [[ $1 =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] ||
+        die "'$1' is not a valid hostname: lowercase letters, digits and inner dashes, 63 at most"
+}
+
+select_drop_ins() {
+    local drop_in
+    if [ $# -eq 0 ]; then
+        read -ra drop_ins <<< "$DEFAULT_DROP_INS"
+    elif [[ $1 == +* ]]; then
+        read -ra drop_ins <<< "$DEFAULT_DROP_INS"
+        for drop_in in "$@"; do
+            drop_ins+=("${drop_in#+}")
+        done
+    else
+        drop_ins=("$@")
+    fi
+    for drop_in in "${drop_ins[@]}"; do
+        [ -f "$SOURCE/container/$drop_in.conf" ] || die "there is no drop-in container/$drop_in.conf"
+    done
+}
+
+is_selected() {
+    local drop_in
+    for drop_in in "${drop_ins[@]}"; do
+        [ "$drop_in" != "$1" ] || return 0
+    done
+    return 1
+}
+
+link_template() {
+    local name=$1
+    mkdir -p "$QUADLETS/mybox@$name.container.d"
+    ln -sfn "$SOURCE/mybox@.container" "$QUADLETS/mybox@.container"
+    ln -sfn mybox@.container "$QUADLETS/mybox@$name.container"
+}
+
+link_drop_ins() {
+    local directory=$1 drop_in file
+    for drop_in in "${drop_ins[@]}"; do
+        file=$directory/$drop_in.conf
+        if [ -f "$file" ] && [ ! -L "$file" ]; then
+            echo "    keeping local $drop_in.conf"
+            continue
+        fi
+        ln -sfn "$SOURCE/container/$drop_in.conf" "$file"
+    done
+}
+
+# A dangling link always goes: quadlet fails at every reload while it is there.
+remove_unselected_links() {
+    local directory=$1 file drop_in
+    for file in "$directory"/*.conf; do
+        [ -L "$file" ] || continue
+        drop_in=$(basename "$file" .conf)
+        if [ ! -e "$file" ]; then
+            echo "    removing deleted drop-in: $drop_in"
+            rm -f "$file"
+        elif ! is_selected "$drop_in"; then
+            echo "    removing stale drop-in: $drop_in"
+            rm -f "$file"
+        fi
+    done
+}
+
+main() {
+    local name
+    [ $# -ge 1 ] || die "usage: install-box <name> [<drop-in>... | +<drop-in>...]"
+    name=$1
+    shift
+    require_hostname "$name"
+    select_drop_ins "$@"
+
+    link_template "$name"
+    link_drop_ins "$QUADLETS/mybox@$name.container.d"
+    remove_unselected_links "$QUADLETS/mybox@$name.container.d"
+    systemctl --user daemon-reload
+
+    echo ">>> installed mybox@$name (state: /srv/users/$(id -u)/$name)"
+    echo "    drop-ins: ${drop_ins[*]}"
+    echo "    start:    just start $name"
+}
+
+main "$@"

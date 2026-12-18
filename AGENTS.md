@@ -21,12 +21,13 @@ variants/<name>/           an image built FROM the base: its Containerfile and, 
 system/etc, system/usr     image tree (COPY'd); /etc is also the overlay lower
   etc/systemd/system/      links to /dev/null: the units that are masked
   usr/libexec/mybox/       preinit, user-setup, homebrew-setup, flatpak-setup, link-gui-sockets,
-                           etc-list, etc-reset, etc-prune (behind the `mybox` recipes)
+                           etc-list, etc-diff, etc-reset, etc-prune (behind the `mybox` recipes)
   usr/share/mybox/         Brewfile, just/ (in-container recipes), user-groups.d/
 tests/                     one `*.test.sh` per behaviour, against temporary directories; `just check`
 tests/image/               checks of a built image: check-image.sh runs the scripts of inside/ in a
                            container of it, check-boot.sh boots a box
-justfile                   build, check, and install/drive the quadlet on the host
+host/                      what the host recipes run: install-box, sync-boxes, box-status
+justfile                   build, check, and install/drive the quadlet on the host; recipes only call
 .github/workflows/build.yml
 ```
 
@@ -57,10 +58,9 @@ just build && just check-image   # contents, installing packages on top, the qua
 just check-boot             # boots a throwaway box; `just check-boot homebrew` waits for the Brewfile
 ```
 
-- Run `just check` before every commit. CI lints with the runner's shellcheck,
-  0.9.0, which also flags `[ a ] && [ b ] || fail`: group the conditions,
-  `{ [ a ] && [ b ]; } || fail`. To lint with it locally:
-  `podman run --rm --security-opt label=disable -v "$PWD:/mnt:ro" -w /mnt docker.io/koalaman/shellcheck:v0.9.0 -S style <files>`.
+- Run `just check` before every commit. shellcheck runs from the image pinned in
+  the `justfile`, so every machine and CI report the same findings; it needs
+  podman. Write `{ [ a ] && [ b ]; } || fail`, not `[ a ] && [ b ] || fail`.
 - `just check-boot` is the proof for changes to `preinit`, the boot scripts, the
   units, the presets and the quadlet. It starts the box with the command the
   quadlet generator makes of `mybox@.container`, with a private state
@@ -219,9 +219,15 @@ existing box that edited it will see.
 - A recipe never writes one of its parameters into its text as `{{name}}`: just
   pastes it into the shell, where a quote or a semicolon runs as a command.
   Both justfiles set `positional-arguments`; a recipe reads `"$1"` or `"$@"`.
-  In the box, a recipe that takes arguments is one line calling a script in
-  `usr/libexec/mybox`. `tests/recipes.test.sh` fails on a spliced parameter.
+  `tests/recipes.test.sh` fails on a spliced parameter.
+- **A recipe with logic is a script with a test**; the recipe only calls it. In
+  the box the scripts are in `usr/libexec/mybox`, on the host in `host/`.
   Scripts are linted and tested; recipe bodies are neither.
+- A value that two files must agree on but cannot share (the image name, the
+  state path, the uid, the sshd port, a marker a unit tests and a script
+  writes, where brew lives) is stated on each side and compared by
+  `tests/agreement.test.sh`. Add the pair there when you add such a value.
+- Actions in the workflow are pinned to commit SHAs, with the version as a comment.
 - Add or extend a test with every behaviour change of a script. A test runs the
   real script against a temporary directory, through the environment variables
   the script documents, with stubs only for tools that need privileges

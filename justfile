@@ -31,6 +31,9 @@ mybox_name := env_var_or_default("MYBOX_NAME", "mybox")
 # resolved inside, so it follows whatever mybox-user-setup created.
 mybox_username := env_var_or_default("MYBOX_USERNAME", "")
 
+# Linted with one version everywhere, so that every machine and CI report the same findings.
+shellcheck_image := "docker.io/koalaman/shellcheck:v0.12.0"
+
 default:
     @just --list --unsorted
 
@@ -38,7 +41,7 @@ default:
 check: lint test
 
 lint:
-    shellcheck -S style host/* system/usr/libexec/mybox/* system/usr/local/bin/* system/etc/profile.d/*.sh build/trim-root build/check-libraries build/check-root tests/*.sh tests/image/*.sh tests/image/inside/*.sh
+    podman run --rm --security-opt label=disable --volume "$PWD:/repo:ro" --workdir /repo {{shellcheck_image}} -S style host/* system/usr/libexec/mybox/* system/usr/local/bin/* system/etc/profile.d/*.sh build/trim-root build/check-libraries build/check-root tests/*.sh tests/image/*.sh tests/image/inside/*.sh
 
 test:
     #!/usr/bin/env bash

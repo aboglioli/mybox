@@ -58,10 +58,9 @@ just build && just check-image   # contents, installing packages on top, the qua
 just check-boot             # boots a throwaway box; `just check-boot homebrew` waits for the Brewfile
 ```
 
-- Run `just check` before every commit. CI lints with the runner's shellcheck,
-  0.9.0, which also flags `[ a ] && [ b ] || fail`: group the conditions,
-  `{ [ a ] && [ b ]; } || fail`. To lint with it locally:
-  `podman run --rm --security-opt label=disable -v "$PWD:/mnt:ro" -w /mnt docker.io/koalaman/shellcheck:v0.9.0 -S style <files>`.
+- Run `just check` before every commit. shellcheck runs from the image pinned in
+  the `justfile`, so every machine and CI report the same findings; it needs
+  podman. Write `{ [ a ] && [ b ]; } || fail`, not `[ a ] && [ b ] || fail`.
 - `just check-boot` is the proof for changes to `preinit`, the boot scripts, the
   units, the presets and the quadlet. It starts the box with the command the
   quadlet generator makes of `mybox@.container`, with a private state
@@ -228,6 +227,7 @@ existing box that edited it will see.
   state path, the uid, the sshd port, a marker a unit tests and a script
   writes, where brew lives) is stated on each side and compared by
   `tests/agreement.test.sh`. Add the pair there when you add such a value.
+- Actions in the workflow are pinned to commit SHAs, with the version as a comment.
 - Add or extend a test with every behaviour change of a script. A test runs the
   real script against a temporary directory, through the environment variables
   the script documents, with stubs only for tools that need privileges

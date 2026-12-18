@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Finds overrides in /etc that no longer override anything, and drops them
+# when asked to: a copy that equals the image's file, which only keeps that
+# file from following later images, and a deletion of a file the image no
+# longer ships.
+#
+# Usage: etc-prune [apply]
+# Environment: MYBOX_STATE (default /.mybox), MYBOX_LOWER (default /run/mybox/lower)
+set -euo pipefail
+shopt -s inherit_errexit
+
+readonly UPPER=${MYBOX_STATE:-/.mybox}/etc/diff
+readonly LOWER=${MYBOX_LOWER:-/run/mybox/lower}/etc
+ETC_LIST=$(dirname "${BASH_SOURCE[0]}")/etc-list
+readonly ETC_LIST
+
+die() {
+    echo "mybox: $*" >&2
+    exit 1
+}
+
+main() {
+    local action=${1:-} listing state relative
+    local -a dead=()
+    [ -z "$action" ] || [ "$action" = apply ] || die "usage: mybox prune [apply]"
+
+    listing=$("$ETC_LIST")
+    while read -r state relative; do
+        case $state in
+            same) echo "identical to image   $relative" ;;
+            deleted)
+                if [ -e "$LOWER/$relative" ] || [ -L "$LOWER/$relative" ]; then continue; fi
+                echo "hides nothing        $relative"
+                ;;
+            *) continue ;;
+        esac
+        dead+=("$relative")
+    done <<< "$listing"
+
+    if [ "${#dead[@]}" -eq 0 ]; then
+        echo "nothing to prune in /etc"
+        return
+    fi
+    if [ "$action" != apply ]; then
+        echo
+        echo "Dropping these changes nothing in /etc. Run: sudo mybox prune apply"
+        return
+    fi
+    [ -w "$UPPER" ] || die "run as root: sudo mybox prune apply"
+    for relative in "${dead[@]}"; do
+        rm -rf "${UPPER:?}/$relative"
+    done
+    echo "Dropped. Restart the box to apply."
+}
+
+main "$@"

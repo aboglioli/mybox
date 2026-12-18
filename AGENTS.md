@@ -12,15 +12,21 @@ The instance name is the box's hostname, container name and state directory
 (`/srv/users/<uid>/<name>`). Layout:
 
 ```
-Containerfile              base image: install and trim, then a flattened final stage
-build/                     the trim: packages to remove, the script, the library check
+Containerfile              base image: install and trim, then a flattened final stage; it only wires
+build/                     what the build reads and runs: packages.txt (what is installed, and why),
+                           remove-packages.txt and trim-root, check-libraries, check-root
 mybox@.container           quadlet template (persistence is part of it, always on)
 container/*.conf           opt-in drop-ins, symlinked per box by `just install`
-variants/                  images built FROM the base
+variants/<name>/           an image built FROM the base: its Containerfile and, in rootfs/, its files
 system/etc, system/usr     image tree (COPY'd); /etc is also the overlay lower
-  usr/libexec/mybox/       preinit, user-setup, homebrew-setup, flatpak-setup, link-gui-sockets
+  etc/systemd/system/      links to /dev/null: the units that are masked
+  usr/libexec/mybox/       preinit, user-setup, homebrew-setup, flatpak-setup, link-gui-sockets,
+                           etc-list, etc-reset, etc-prune (behind the `mybox` recipes)
   usr/share/mybox/         Brewfile, just/ (in-container recipes), user-groups.d/
-justfile                   build + install/drive the quadlet on the host
+tests/                     one `*.test.sh` per behaviour, against temporary directories; `just check`
+tests/image/               checks of a built image: check-image.sh runs the scripts of inside/ in a
+                           container of it, check-boot.sh boots a box
+justfile                   build, check, and install/drive the quadlet on the host
 .github/workflows/build.yml
 ```
 
@@ -42,20 +48,32 @@ justfile                   build + install/drive the quadlet on the host
 
 ## Validating a change
 
-CI (`build.yml`) runs on PRs and pushes and only publishes on tags:
-shellcheck (`-S warning`) over `system/usr/libexec/mybox/*`,
-`system/usr/local/bin/mybox`, `system/etc/profile.d/*.sh` and the scripts in
-`build/`; image build; smoke test; virt variant build; reinstall of trimmed
-packages; quadlet validation. Locally:
+Three levels, each a recipe, and CI (`build.yml`) runs the same three on PRs
+and pushes; it only publishes on tags.
 
 ```bash
-shellcheck -S warning system/usr/libexec/mybox/* build/trim-root build/check-libraries
-just --list
-/usr/lib/systemd/user-generators/podman-user-generator --dryrun | grep -A3 Loading
+just check                  # shellcheck at style level and tests/*.test.sh; no build, no root
+just build && just check-image   # contents, installing packages on top, the quadlet
+just check-boot             # boots a throwaway box; `just check-boot homebrew` waits for the Brewfile
 ```
 
-A real check means `just install dev && just start dev && just enter dev`.
-Say so in the PR when you did not boot a box.
+- Run `just check` before every commit. CI lints with the runner's shellcheck,
+  0.9.0, which also flags `[ a ] && [ b ] || fail`: group the conditions,
+  `{ [ a ] && [ b ]; } || fail`. To lint with it locally:
+  `podman run --rm --security-opt label=disable -v "$PWD:/mnt:ro" -w /mnt docker.io/koalaman/shellcheck:v0.9.0 -S style <files>`.
+- `just check-boot` is the proof for changes to `preinit`, the boot scripts, the
+  units, the presets and the quadlet. It starts the box with the command the
+  quadlet generator makes of `mybox@.container`, with a private state
+  directory and no drop-ins. Say in the PR whether it ran.
+- Nothing automated covers the drop-ins on real hardware: windows on a
+  desktop, GPUs, a VM in the virt variant, ssh through a published port. For
+  those, `just install dev && just start dev && just enter dev`, and say what
+  was not exercised.
+- When you change what the image contains, compare the old and the new image:
+  the list of files with mode and owner, and `pacman -Qq`. A layout change
+  should show no difference you did not intend.
+- Workflows are validated with actionlint:
+  `podman run --rm --security-opt label=disable -v "$PWD:/repo:ro" -w /repo docker.io/rhysd/actionlint:1.7.7`.
 
 ## Decisions and exceptions
 
@@ -113,8 +131,8 @@ and copies the result, because a deletion in a later layer frees nothing.
   The host account creates only `home/` and `srv/`.
 - The pristine lower is reachable inside at `/run/mybox/lower/etc`.
   `mybox list` / `diff` / `reset` / `prune` work from it. A deleted image file
-  is a **whiteout** (char device 0:0), so `find -type f` on the upper misses
-  deletions.
+  is a **whiteout** (char device 0:0) and much of `/etc` is symbolic links
+  (enabled units, the timezone), so `find -type f` on the upper misses both.
 - Host tooling sees the image's `/etc`, not the box's: `podman exec -u <name>`
   fails for the runtime user. Resolve the name inside (`runuser`, or the uid).
 - The journal is persistent on purpose: `/var` owns `/var/log/journal`.
@@ -155,6 +173,16 @@ login out.
   through `system/usr/lib/systemd/system-preset/50-mybox.preset` (`preset-all`
   at build); user units with `systemctl --global enable` at build. Both land in
   the image's `/etc`, which is the overlay lower, so they exist at first boot.
+- The preset ends with `disable *`: a unit is on only when the preset names it.
+  A unit that must not start whatever asks for it (udev, kernel mounts, the
+  ostree generator that flatpak pulls in and that would mount over `/var`) is
+  **masked** with a link to `/dev/null` under `system/etc/systemd/`. Do not also
+  list it as `disable`.
+- User units are named one by one because `--global preset-all` would turn on
+  the whole vendor set. `pipewire.socket` is disabled globally: a box with
+  `10-gui` is a client of the host's pipewire, and a daemon in the box racing
+  for the same socket name hides the host's.
+- Scripts are executable in git. Do not `chmod` them in the Containerfile.
 - **Do not use `Upholds=`** on units with a failable `Condition*=` or
   `Type=oneshot`: a skipped start counts as inactive and it busy-loops (one such
   unit restarted 27,380 times in 4.8 h in a sibling project). Plain `Wants=`.
@@ -164,8 +192,10 @@ login out.
 ## Rebasing an existing box
 
 Untouched `/etc` files follow the new image; edited ones stay pinned; files the
-new image adds appear; deleted ones stay deleted. `ConditionNeedsUpdate=/etc`
-works again after a rebase. Before changing a default in `/etc`, ask what an
+new image adds appear; deleted ones stay deleted, except the few that
+tmpfiles.d copies back from `/usr/share/factory/etc` at every boot (`fstab`,
+`hosts`, `issue`, `nsswitch.conf` and others: `grep -rh '^C' /usr/lib/tmpfiles.d`).
+`ConditionNeedsUpdate=/etc` works again after a rebase. Before changing a default in `/etc`, ask what an
 existing box that edited it will see.
 
 ## Conventions
@@ -173,6 +203,12 @@ existing box that edited it will see.
 - Base image holds only what the box runs and what must work before Homebrew
   does. CLI and dev tools belong in `system/usr/share/mybox/Brewfile`, installed
   on first boot; system packages belong in a variant.
+- A package of the base is a line in `build/packages.txt`, in the group of what
+  needs it, with the reason in that group's comment. The Containerfile holds no
+  package names and no rationale: it wires files and scripts.
+- Everything a variant adds lives in `variants/<name>/`: packages in its
+  Containerfile, files in its `rootfs/` (tmpfiles, `user-groups.d`, units). The
+  base holds nothing for a package it does not install.
 - Drop-ins: GUI, GPU, devices, image variant, ports. A real file of the same
   name replaces a shipped symlink; `just install` and `just sync` only manage
   links and never overwrite a real file. Host mounts go under `/mnt/host/<thing>`,
@@ -180,9 +216,34 @@ existing box that edited it will see.
 - Two boxes on one host need different `PublishPort=` host ports.
 - In-container CLI: `mybox` scans `/usr/share/mybox/just/*.just`. Slots 00-49
   ship with the image, 50-99 are local additions.
-- Shell scripts: `set -euo pipefail`, explain *why* in comments, never a
-  pipeline whose failure exit you rely on under `pipefail` (`getent` exits 2 on
-  an unused uid).
+- A recipe never writes one of its parameters into its text as `{{name}}`: just
+  pastes it into the shell, where a quote or a semicolon runs as a command.
+  Both justfiles set `positional-arguments`; a recipe reads `"$1"` or `"$@"`.
+  In the box, a recipe that takes arguments is one line calling a script in
+  `usr/libexec/mybox`. `tests/recipes.test.sh` fails on a spliced parameter.
+  Scripts are linted and tested; recipe bodies are neither.
+- Add or extend a test with every behaviour change of a script. A test runs the
+  real script against a temporary directory, through the environment variables
+  the script documents, with stubs only for tools that need privileges
+  (`useradd`, `runuser`, `chown`), and ends with `<name>: ok`. No shared helper
+  files. Break the script on purpose once to see that the test notices.
+- The image is public. Nothing generated at build time may be secret or
+  per-machine: no private key, no ssh host key, an empty `machine-id`. `build/check-root` fails the build on one; when
+  a package generates a secret at install time, delete it in the Containerfile
+  and teach the check to look for it.
+- Shell scripts have one shape, the one myosc uses: a header that says what the
+  script does and why, with `Usage:` and every environment variable it reads;
+  `set -euo pipefail` (and `inherit_errexit` where a command substitution may
+  fail); `readonly` constants and inputs; the steps as functions named by what
+  they do (`read_`, `is_`/`has_`, `require_`, `create_`, `write_`); `main` last,
+  one line per step in the order things happen; then `main "$@"`. `preinit` is
+  the one script without `-e`, and says why. Never a pipeline whose failure you
+  rely on under `pipefail` (`getent` exits 2 on an unused uid). Comments say
+  why, in general terms. Do not reformat a script you are not changing.
+- myosc is the sibling project and ships near copies of `homebrew-setup`, the
+  Brewfile, `prime-run` and `etc-list`/`etc-reset`. When a fix in one applies to
+  the other, port it and say so in the commit. Nothing is shared by a
+  submodule or a copied library.
 - NVIDIA only through CDI (no `NVIDIA_*` env, nothing installed inside); Intel,
   AMD and nouveau userland ships in the image.
 
@@ -198,6 +259,10 @@ existing box that edited it will see.
   are kept. Mesa drivers for Intel/AMD/nouveau and `prime-run`; host udev
   database mounted so tools find the GPUs; `mybox version`.
 - Box user defaults to the host account name (`MYBOX_HOST_USER`).
+- No private key and no machine id in the image; `mybox list` sees links.
+- Scripts in one shape with tests, `just check` / `check-image` / `check-boot`,
+  packages in `build/packages.txt`, libvirt's files in `variants/virt`, masks as
+  files.
 - Image trimmed and flattened, from 1.96 GB to 1.33 GB; pushed with zstd.
 
 ## Open items

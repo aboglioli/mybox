@@ -1,161 +1,206 @@
 #!/usr/bin/env bash
-# Create the runtime-configured login user and leave it READY TO USE:
-# account, home, sudo, subuid range, groups, ssh keys, linger.
+# Creates the login user of the box and leaves it ready to use: account, home,
+# sudo, a range of subordinate ids, groups, ssh keys and linger.
 #
-# Runs at every boot via mybox-user-setup.service. The account itself
-# lands in the persistent /etc bind, so creation happens once and later
-# boots only re-apply what can drift (groups, keys, linger); after a
-# factory reset of /etc it is simply re-created.
+# Runs at every boot. The account is written to /etc, which persists, so it is
+# created once; later boots only repeat what can drift. Groups are bound at
+# every boot because a box that moves to an image with more packages has to
+# join their groups with the account it already has.
 #
-# Configuration comes from the container environment (systemd PID 1
-# inherits podman's env block and propagates it to units):
+# Nothing here may abort over a state it can live with: a failed run leaves a
+# box nobody can log in to. A name that cannot be used falls back to `user`,
+# and when another account already owns the uid, that account is the login
+# user and gets the groups.
 #
-#   MYBOX_USER    login name          default: the host account's name
-#                                     (MYBOX_HOST_USER), else user
-#   MYBOX_UID     numeric uid         default: 1000
-#   MYBOX_GID     numeric gid         default: 1000
-#   MYBOX_SHELL   login shell         default: /usr/bin/fish
+# No password is set: logins come through ssh keys or `podman exec`.
 #
-# Set them via Environment= in the quadlet (or a *.container.d drop-in),
-# EnvironmentFile=/srv/users/<uid>/<name>/container.env, or `-e` on podman run.
-# Fully non-interactive: no passwd prompts (empty password — auth is
-# ssh keys or podman exec), no useradd interaction.
-#
-# Creation is one-shot, group binding is EVERY boot: a box that moves to an
-# image with more packages gains their groups, and the account that already
-# exists would otherwise never join them.
+# Usage: user-setup
+# Environment, read from the container's (PID 1 does not pass it to units)
+# unless the unit sets the variable itself:
+#   MYBOX_USER             login name; default MYBOX_HOST_USER, else `user`
+#   MYBOX_HOST_USER        name of the host account that owns the box
+#   MYBOX_UID, MYBOX_GID   default 1000; keep-id maps exactly that uid
+#   MYBOX_SHELL            default /usr/bin/fish
+#   MYBOX_AUTHORIZED_KEYS  ssh public keys, separated by commas or newlines
+# For tests: MYBOX_ROOT (prefix of every path written, default none),
+#            MYBOX_INIT_ENVIRON (default /proc/1/environ)
 set -euo pipefail
+shopt -s inherit_errexit nullglob
 
-# systemd PID 1 does NOT propagate its inherited (podman-provided)
-# environment to units — read the MYBOX_* vars straight from
-# /proc/1/environ, letting a unit-level Environment= still override.
-while IFS='=' read -r -d '' k v; do
-    case "$k" in MYBOX_*) [ -n "${!k:-}" ] || export "$k=$v" ;; esac
-done < /proc/1/environ
+readonly ROOT=${MYBOX_ROOT:-}
+readonly INIT_ENVIRON=${MYBOX_INIT_ENVIRON:-/proc/1/environ}
+readonly FALLBACK_NAME=user
+readonly SUBORDINATE_IDS=100000:65536
+# Groups every login user joins. A variant adds its own with a file in
+# GROUP_DIRECTORY, one group per line, instead of changing this list.
+readonly BASE_GROUPS=(wheel video render input audio kvm)
+readonly GROUP_DIRECTORY=$ROOT/usr/share/mybox/user-groups.d
 
-name="${MYBOX_USER:-${MYBOX_HOST_USER:-user}}"
-uid="${MYBOX_UID:-1000}"
-gid="${MYBOX_GID:-1000}"
-shell="${MYBOX_SHELL:-/usr/bin/fish}"
+# The configuration, set once by read_configuration.
+requested_name=
+is_name_chosen_by_user=no
+uid=
+gid=
+shell=
+authorized_keys=
+# The account this run works on. select_account sets it; every later step reads it.
+name=
 
-# Groups every mybox user gets. Feature-specific additions belong in
-# /usr/share/mybox/user-groups.d/<feature>.conf (one group per line) so
-# a layered variant image adds them without patching this script.
-GROUP_DROPIN_DIR=/usr/share/mybox/user-groups.d
-base_groups=(wheel video render input audio kvm libvirt)
+say() {
+    echo "user-setup: $*" >&2
+}
 
-# Per-user service-data dir (nested quadlets keep volumes under
-# /srv/users/<uid>, e.g. Volume=/srv/users/%U/...). Runs every boot,
-# BEFORE the user-exists guard — /srv may be a fresh bind even when
-# the user record already persists in /etc.
-install -d -m 0755 -o "$uid" -g "$gid" "/srv/users/$uid"
+has_account() {
+    getent passwd "$1" > /dev/null 2>&1
+}
 
-# A host name the box cannot use (not a valid login name, or already a
-# system account of the image) falls back to the plain default.
-if [ -z "${MYBOX_USER:-}" ] && [ -n "${MYBOX_HOST_USER:-}" ]; then
-    owner=$(getent passwd "$name" 2>/dev/null | cut -d: -f3 || true)
-    if ! [[ "$name" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { [ -n "$owner" ] && [ "$owner" != "$uid" ]; }; then
-        echo "user-setup: host user '${name}' is not usable here, using 'user'" >&2
-        name=user
+has_group() {
+    getent group "$1" > /dev/null 2>&1
+}
+
+# Prints the name of the account that owns the uid, or nothing. getent exits
+# 2 for an unused uid, so its status is tested and never piped.
+read_owner_of_uid() {
+    local entry
+    if entry=$(getent passwd "$1" 2> /dev/null); then
+        echo "${entry%%:*}"
     fi
-fi
+}
 
-if ! getent passwd "$name" >/dev/null 2>&1; then
-    # NO pipeline into cut: getent exits 2 on an unused uid, and under
-    # `set -euo pipefail` that aborted the script on the ONE path that
-    # matters — a free uid 1000 on a fresh container, i.e. the user was
-    # never created at all.
-    existing=
-    if entry=$(getent passwd "$uid" 2>/dev/null); then
-        existing=${entry%%:*}
-    fi
+read_configuration() {
+    local key value
+    while IFS='=' read -r -d '' key value; do
+        case $key in
+            MYBOX_*) [ -n "${!key:-}" ] || export "$key=$value" ;;
+        esac
+    done < "$INIT_ENVIRON"
 
-    if [ -n "$existing" ]; then
-        # Retarget rather than bail (persistent /etc with a changed
-        # MYBOX_USER): useradd would fail the unit forever, and the
-        # account that DOES own the uid still wants its groups kept in
-        # sync below.
-        echo "user-setup: uid ${uid} already owned by '${existing}', not creating '${name}'" >&2
-        name="$existing"
+    if [ -n "${MYBOX_USER:-}" ]; then
+        requested_name=$MYBOX_USER
+        is_name_chosen_by_user=yes
     else
-        getent group "$name" >/dev/null 2>&1 || groupadd -g "$gid" "$name"
-
-        # -m creates /home/<name> inside the (possibly bind-mounted)
-        # /home; on a re-run over a factory-reset root with a persistent
-        # home the dir already exists — useradd warns about the skipped
-        # skel copy but succeeds.
-        useradd -m -u "$uid" -g "$gid" -s "$shell" "$name"
-        passwd -d "$name" >/dev/null
-
-        mkdir -p /etc/sudoers.d
-        printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$name" > "/etc/sudoers.d/$name"
-        chmod 0440 "/etc/sudoers.d/$name"
-
-        # APPEND (>>) — /etc/subuid may already carry ranges we must keep
-        # (e.g. a root range for rootful-inside-rootless podman setups).
-        # The grep guard keeps re-runs from duplicating the user's line.
-        grep -q "^${name}:" /etc/subuid 2>/dev/null || echo "${name}:100000:65536" >> /etc/subuid
-        grep -q "^${name}:" /etc/subgid 2>/dev/null || echo "${name}:100000:65536" >> /etc/subgid
+        requested_name=${MYBOX_HOST_USER:-$FALLBACK_NAME}
     fi
-fi
+    uid=${MYBOX_UID:-1000}
+    gid=${MYBOX_GID:-1000}
+    shell=${MYBOX_SHELL:-/usr/bin/fish}
+    authorized_keys=${MYBOX_AUTHORIZED_KEYS:-}
+}
 
-# SSH keys from env — comma- or newline-separated. Synced every boot to
-# /etc/ssh/authorized_keys.d/<name> (sshd reads it alongside
-# ~/.ssh/authorized_keys), so env is the source of truth for that file
-# while the user's own ~/.ssh stays untouched. When unset the file is
-# left alone — bind-mount it instead for local setups. Written AFTER the
-# account is resolved: sshd looks the file up by the LOGIN name (%u), so
-# a retargeted name has to win over the configured one.
-if [ -n "${MYBOX_AUTHORIZED_KEYS:-}" ]; then
-    install -d -m 0755 /etc/ssh/authorized_keys.d
-    printf '%s\n' "${MYBOX_AUTHORIZED_KEYS//,/$'\n'}" > "/etc/ssh/authorized_keys.d/$name"
-    chmod 0644 "/etc/ssh/authorized_keys.d/$name"
-fi
+# Nested quadlets keep their volumes below /srv/users/<uid>. Every boot, and
+# before anything about the account: /srv can be new while the account is not.
+create_service_directory() {
+    install -d -m 0755 -o "$uid" -g "$gid" "$ROOT/srv/users/$uid"
+}
 
-# Groups the base image owns but Arch's packages may not have created
-# (audio is dynamic, libvirt ships with libvirt-daemon, in a variant image).
-for g in libvirt audio; do
-    getent group "$g" >/dev/null 2>&1 || groupadd -r "$g"
-done
+# A host name is only a default, so one the box cannot use is replaced: not a
+# valid login name, or the name of an account of the image with another uid.
+is_usable_default_name() {
+    local owner_uid entry
+    [[ $1 =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || return 1
+    if entry=$(getent passwd "$1" 2> /dev/null); then
+        owner_uid=$(cut -d: -f3 <<< "$entry")
+        [ "$owner_uid" = "$uid" ] || return 1
+    fi
+}
 
-declare -A wanted=()
-for g in "${base_groups[@]}"; do
-    wanted[$g]=1
-done
-shopt -s nullglob
-for cfg in "$GROUP_DROPIN_DIR"/*.conf; do
-    while IFS= read -r raw || [ -n "$raw" ]; do
-        stripped=${raw%%#*}
-        read -r g _ <<< "$stripped" || true
-        [ -n "${g:-}" ] || continue
-        wanted[$g]=1
-    done < "$cfg"
-done
+select_account() {
+    local owner
+    name=$requested_name
+    if [ "$is_name_chosen_by_user" = no ] && ! is_usable_default_name "$name"; then
+        say "host user '$name' is not usable here, using '$FALLBACK_NAME'"
+        name=$FALLBACK_NAME
+    fi
+    if has_account "$name"; then
+        return
+    fi
+    owner=$(read_owner_of_uid "$uid")
+    if [ -n "$owner" ]; then
+        say "uid $uid already owned by '$owner', not creating '$name'"
+        name=$owner
+    fi
+}
 
-for g in "${!wanted[@]}"; do
-    # Absent means this image doesn't carry the declaring package.
-    getent group "$g" >/dev/null 2>&1 || continue
-    # Pure-bash membership test — an `id -nG | grep -q` pipeline can
-    # SIGPIPE its producer under pipefail.
-    case " $(id -nG "$name" 2>/dev/null) " in
-        *" $g "*) ;;
-        *)
-            gpasswd -a "$name" "$g" >/dev/null
-            echo "user-setup: added ${name} to ${g}" >&2
-            ;;
-    esac
-done
+add_subordinate_ids() {
+    local file=$1
+    if ! grep -q "^$name:" "$file" 2> /dev/null; then
+        echo "$name:$SUBORDINATE_IDS" >> "$file"
+    fi
+}
 
-# Linger, so user@<uid>.service and /run/user/<uid> exist WITHOUT a
-# prior PAM login: nested rootless podman (`podman exec -u <user>`)
-# fails with "RunRoot ... is not writable" without that runtime dir.
-#
-# Both halves on purpose. The marker file is what logind reads when it
-# scans at startup, so it covers the case where this script wins the
-# race; `loginctl` covers the opposite one by telling a RUNNING logind
-# to act now (the unit orders us After=systemd-logind.service, so that
-# is the normal path). Best-effort: a box whose logind is down still
-# gets a working account, just without linger until the next boot.
-install -d -m 0755 /var/lib/systemd/linger
-: > "/var/lib/systemd/linger/$name"
-loginctl enable-linger "$name" >/dev/null 2>&1 || true
+create_account() {
+    if has_account "$name"; then
+        return
+    fi
+    has_group "$name" || groupadd -g "$gid" "$name"
+    # A home that is already there (a new /etc over a kept /home) only makes
+    # useradd warn that it did not copy the skeleton.
+    useradd -m -u "$uid" -g "$gid" -s "$shell" "$name"
+    passwd -d "$name" > /dev/null
+
+    mkdir -p "$ROOT/etc/sudoers.d"
+    printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$name" > "$ROOT/etc/sudoers.d/$name"
+    chmod 0440 "$ROOT/etc/sudoers.d/$name"
+
+    # Appended: the files may hold ranges of other accounts.
+    add_subordinate_ids "$ROOT/etc/subuid"
+    add_subordinate_ids "$ROOT/etc/subgid"
+}
+
+# sshd reads this file beside ~/.ssh/authorized_keys and finds it by login
+# name, so it is written for the account selected above. Without keys in the
+# environment the file is left alone: it may be a mount.
+write_authorized_keys() {
+    [ -n "$authorized_keys" ] || return 0
+    install -d -m 0755 "$ROOT/etc/ssh/authorized_keys.d"
+    printf '%s\n' "${authorized_keys//,/$'\n'}" > "$ROOT/etc/ssh/authorized_keys.d/$name"
+    chmod 0644 "$ROOT/etc/ssh/authorized_keys.d/$name"
+}
+
+# Prints the groups to join, one per line: the base ones and those the
+# variants declare. Text after # is a comment.
+read_wanted_groups() {
+    local file line group
+    printf '%s\n' "${BASE_GROUPS[@]}"
+    for file in "$GROUP_DIRECTORY"/*.conf; do
+        while IFS= read -r line || [ -n "$line" ]; do
+            read -r group _ <<< "${line%%#*}" || true
+            [ -z "$group" ] || echo "$group"
+        done < "$file"
+    done
+}
+
+# A group that does not exist belongs to a package this image does not have.
+join_groups() {
+    local wanted current group
+    wanted=$(read_wanted_groups | sort -u)
+    current=$(id -nG "$name")
+    while IFS= read -r group; do
+        has_group "$group" || continue
+        [[ " $current " != *" $group "* ]] || continue
+        gpasswd -a "$name" "$group" > /dev/null
+        say "added $name to $group"
+    done <<< "$wanted"
+}
+
+# With linger the user manager and /run/user/<uid> exist before any login,
+# which rootless podman inside the box needs. The file is what logind reads
+# when it starts; loginctl tells a logind that is already running. A logind
+# that is down costs linger until the next boot, not the account.
+enable_linger() {
+    install -d -m 0755 "$ROOT/var/lib/systemd/linger"
+    : > "$ROOT/var/lib/systemd/linger/$name"
+    loginctl enable-linger "$name" > /dev/null 2>&1 || true
+}
+
+main() {
+    read_configuration
+    create_service_directory
+    select_account
+    create_account
+    write_authorized_keys
+    join_groups
+    enable_linger
+}
+
+main "$@"

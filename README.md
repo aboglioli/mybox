@@ -43,11 +43,19 @@ Nothing is seeded, so a newer image's `/etc` changes reach an existing box:
 Ask the box what it changed, and reset it without touching your data:
 
 ```bash
-mybox list          # /etc paths this box overrides or deleted
-mybox diff          # the same, with content, against the image
-mybox reset <path>  # follow the image again for one path (restart to apply)
-mybox prune         # drop overrides that no longer override anything
+mybox list              # what this box changed in /etc
+mybox diff              # /etc against the image, file by file
+sudo mybox reset <path> # follow the image again for a path (restart to apply)
+mybox prune             # overrides that no longer override anything
 ```
+
+A box started on an image older than this change shares its machine id with
+every other such box. `sudo mybox reset /etc/machine-id` and a restart give it
+one of its own; its earlier journal stays on disk under the old id.
+
+`mybox list` marks each path `local` (the image has no such file), `changed`,
+`deleted`, or `same`: a copy equal to the image's file, which no longer
+follows the image until `sudo mybox prune apply` drops it.
 
 A factory reset of configuration is `rm -rf /srv/users/<uid>/<name>/etc/diff`
 while the box is stopped; `/home`, flatpaks and container images stay. If the
@@ -125,6 +133,12 @@ myenv storage convention. On myosi both exist already.
 | `just start` / `stop [name]` | start/stop the box — stop removes the container; the state survives |
 | `just sync` | repoint every installed link at this checkout (and turn copies from older installs into links), then `daemon-reload` |
 | `just restart [name]` | `sync`, then recreate against the current image + drop-ins |
+| `just status` | unit + container state of every box |
+| `just logs [name]` | follow the box's journal |
+| `just enter [name] [user]` | login shell (`podman exec` + `runuser -l`): the account's shell, in its home, with `SHELL` set and your terminal's `TERM`/`COLORTERM` (truecolor) |
+| `just login [name] [user]` | full PAM/logind session (`login -f`) |
+| `just check` | lint the scripts and run the tests; needs no build |
+| `just check-image` / `check-boot` | check the image you built, then boot a throwaway box from it |
 
 The links point into the checkout you ran `just install` from, so an
 edit there is live at the next `just restart`. Install from the checkout
@@ -133,10 +147,6 @@ switching its branch changes the box at its next restart. Editing an
 installed drop-in edits the repo file; keep host-local settings in a
 drop-in of your own name, or in a real file that replaces a shipped one,
 as with the ports above.
-| `just status` | unit + container state of every box |
-| `just logs [name]` | follow the box's journal |
-| `just enter [name] [user]` | login shell (`podman exec` + `runuser -l`): the account's shell, in its home, with `SHELL` set and your terminal's `TERM`/`COLORTERM` (truecolor) |
-| `just login [name] [user]` | full PAM/logind session (`login -f`) |
 
 `name` defaults to `mybox` and must be a valid hostname: lowercase
 letters, digits and inner dashes. Justfile knobs (env vars):
@@ -266,8 +276,8 @@ pubkey-only; the runtime user has an empty password (console/`podman
 exec` entry only) and NOPASSWD sudo.
 
 The account is created once; its groups (`wheel video render input audio
-kvm libvirt`, plus any added by a variant image) are re-applied on every
-start.
+kvm`, plus those a variant image adds, such as `libvirt` in virt) are
+re-applied on every start.
 
 ## Adding software
 
@@ -284,8 +294,8 @@ linking, native modules and tree-sitter parsers compile out of the box. Perl,
 autotools and debuggers are not included: take them from Homebrew, or from
 pacman in a variant.
 
-**Variants** are Containerfiles under `variants/` that start `FROM` the
-base. The base pins Arch to one snapshot date and keeps that mirrorlist,
+**Variants** are directories under `variants/`: a Containerfile that starts
+`FROM` the base, and a `rootfs/` with the files the variant ships. The base pins Arch to one snapshot date and keeps that mirrorlist,
 so `pacman -Sy <pkg>` in a variant never partially upgrades it. Only the
 added layers take extra disk.
 
@@ -301,6 +311,10 @@ just build-variant virt     # localhost/mybox-virt:local, used by 40-virt
 
 A box picks its image with an `Image=` line in a drop-in. Rebuild
 variants after every base update.
+
+The image carries the keys that verify Arch's packages, but not the private
+key of its keyring. A variant that adds a repository with a key of its own
+makes a new keyring first: `pacman-key --init && pacman-key --populate`.
 
 To try a package without building anything, add a drop-in with
 `[Container]` / `ReadOnly=false`: `sudo pacman -S` then writes to the
@@ -500,10 +514,10 @@ justfile. Put your own recipes in `*.just` files numbered 50-99.
 | Recipe | What it does |
 |---|---|
 | `version` | the mybox release and commit this box runs (also `IMAGE_VERSION` in `/etc/os-release`) |
-| `list` | what this box changed in `/etc`, by path — `changed` from the upper's files, `deleted` from its whiteouts |
-| `diff` | the same question with content, compared against the overlay's real lower |
-| `reset <path>` | stop overriding one `/etc` path so it follows the image again (restart to apply) |
-| `prune [apply]` | find overrides that no longer override anything |
+| `list` | what this box changed in `/etc`: files, links and deletions, each `local`, `changed`, `same` or `deleted` |
+| `diff` | `/etc` compared with the image's, file by file |
+| `reset <path>...` | stop overriding paths of `/etc` so they follow the image again (as root; restart to apply) |
+| `prune [apply]` | find overrides that no longer override anything; `apply` drops them (as root) |
 
 ## License
 

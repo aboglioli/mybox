@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-set -euo pipefail
-# Add flathub as a system-wide remote. Idempotent — runs at first boot
-# via flatpak-setup.service, marker-gated under /var/lib/mybox/.marks/.
+# Adds Flathub as a system-wide remote, once.
 #
-# The marker is stamped HERE, as the last step, so it exists only when
-# the remote was really registered: the unit runs us with ExecStart=-
-# (an offline boot must not mark the system degraded) and would
-# otherwise have no way to tell success from failure.
-MARK=/var/lib/mybox/.marks/flatpak-setup.done
+# The marker is written here, after the remote was added, and not by the
+# unit: the unit ignores a failure so that a boot without network is not a
+# degraded one, and it could not tell the two apart.
+#
+# Usage: flatpak-setup
+set -euo pipefail
 
-flatpak remote-add --if-not-exists --system flathub \
-    https://flathub.org/repo/flathub.flatpakrepo
+readonly FLATHUB=https://flathub.org/repo/flathub.flatpakrepo
+readonly MARKER=/var/lib/mybox/.marks/flatpak-setup.done
 
-mkdir -p "${MARK%/*}"
-touch "$MARK"
+main() {
+    flatpak remote-add --if-not-exists --system flathub "$FLATHUB"
+    mkdir -p "$(dirname "$MARKER")"
+    touch "$MARKER"
+}
+
+main "$@"

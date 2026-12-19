@@ -160,6 +160,9 @@ check_login_user() {
     as_user "the user has sudo without a password" 'sudo -n true'
     check_nested_podman
     guest "sshd is running" 'systemctl is-active --quiet sshd.service'
+    guest "a key logs the user in over ssh, and no password does" 'user=$(id -nu 1000) && ssh-keygen -q -t ed25519 -N "" -f /tmp/check-boot-key && install -D -m 0644 /tmp/check-boot-key.pub "/etc/ssh/authorized_keys.d/$user" && [ "$(ssh -i /tmp/check-boot-key -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$user@127.0.0.1" id -u)" = 1000 ] && ! ssh -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o BatchMode=yes "$user@127.0.0.1" true'
+    as_user "a flatpak app is given ten seconds to stop" 'systemd-run --user --quiet --scope --unit app-flatpak-check-1 sleep 30 & sleep 1; [ "$(systemctl --user show app-flatpak-check-1.scope --property TimeoutStopUSec --value)" = 10s ]; status=$?; systemctl --user stop app-flatpak-check-1.scope; exit $status'
+    guest "apps that ask the portal are told to prefer dark" '[ "$(gsettings get org.gnome.desktop.interface color-scheme)" = "'"'"'prefer-dark'"'"'" ]'
 }
 
 check_root_model() {

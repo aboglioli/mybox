@@ -73,11 +73,11 @@ jobs:
         run: tests/image/check-image.sh "$IMAGE:latest"
 
       - name: Build the virt variant
-        # Variants are how packages are added, so the documented pattern
-        # has to keep working: FROM the base, install, enable.
+        # Variants are how packages are added, so the one build file of
+        # all of them has to keep working: install, copy, enable.
         run: |
-          podman build --build-arg BASE="$IMAGE:latest" -t localhost/mybox-virt:ci variants/virt
-          podman run --rm localhost/mybox-virt:ci getent passwd qemu
+          MYBOX_IMAGE="$IMAGE:latest" just build-variant virt
+          podman run --rm localhost/mybox-virt:local sh -c 'getent passwd qemu && systemctl is-enabled virtqemud.socket'
 
       - name: Boot a box
         # The runner's account has 65536 subordinate ids, too few for podman

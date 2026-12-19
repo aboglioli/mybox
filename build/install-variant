@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Adds one variant to the image being built: installs its packages, copies
+# its files, turns on the units its preset names, creates the accounts its
+# packages declare, and checks that nothing secret was generated on the way.
+# Runs in the build of variants/Containerfile, on top of the base image.
+#
+# Usage: install-variant <variant-directory>
+set -euo pipefail
+shopt -s inherit_errexit
+
+BUILD=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+readonly BUILD
+readonly ACCOUNT_LEFTOVERS=(/etc/passwd- /etc/shadow- /etc/group- /etc/gshadow- /etc/.pwd.lock)
+
+die() {
+    echo "install-variant: $*" >&2
+    exit 1
+}
+
+# The base keeps the mirrorlist of its snapshot, so this installs the versions
+# the base was built with and never upgrades part of it.
+install_packages() {
+    local list=$1
+    local -a packages
+    [ -f "$list" ] || return 0
+    mapfile -t packages < <(sed -E 's/#.*//; s/[[:space:]]+//g; /^$/d' "$list")
+    [ "${#packages[@]}" -gt 0 ] || return 0
+    pacman -Sy --noconfirm --needed "${packages[@]}"
+    pacman -Scc --noconfirm
+    rm -rf /var/lib/pacman/sync
+}
+
+# After the packages, so that none of them replaces a file of the variant.
+# Root owns every file, whoever owns the checkout.
+copy_files() {
+    local rootfs=$1
+    [ -d "$rootfs" ] || return 0
+    cp --recursive --no-dereference --preserve=mode "$rootfs"/. /
+}
+
+# The presets are the one statement of which units are on: the variant's file
+# has a lower number than the base's, whose last line turns everything else off.
+enable_units() {
+    systemctl preset-all
+}
+
+# In the image's /etc, so a new box has the accounts at its first start.
+create_declared_accounts() {
+    systemd-sysusers
+    rm -f "${ACCOUNT_LEFTOVERS[@]}"
+}
+
+main() {
+    [ $# -eq 1 ] || die "usage: install-variant <variant-directory>"
+    local variant=$1
+    [ -d "$variant" ] || die "$variant is not a directory: is VARIANT the name of a directory of variants/?"
+    install_packages "$variant/packages.txt"
+    copy_files "$variant/rootfs"
+    enable_units
+    create_declared_accounts
+    "$BUILD/check-root"
+}
+
+main "$@"

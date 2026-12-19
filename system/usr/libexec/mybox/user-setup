@@ -31,10 +31,11 @@ readonly ROOT=${MYBOX_ROOT:-}
 readonly INIT_ENVIRON=${MYBOX_INIT_ENVIRON:-/proc/1/environ}
 readonly FALLBACK_NAME=user
 readonly SUBORDINATE_IDS=100000:65536
-# Groups every login user joins. A variant adds its own with a file in
-# GROUP_DIRECTORY, one group per line, instead of changing this list.
+# Groups every login user joins. A variant adds its own with a file in the
+# first of GROUP_DIRECTORIES and a box in the second, one group per line,
+# instead of changing this list.
 readonly BASE_GROUPS=(wheel video render input audio kvm)
-readonly GROUP_DIRECTORY=$ROOT/usr/share/mybox/user-groups.d
+readonly GROUP_DIRECTORIES=("$ROOT/usr/share/mybox/user-groups.d" "$ROOT/etc/mybox/user-groups.d")
 
 # The configuration, set once by read_configuration.
 requested_name=
@@ -158,15 +159,17 @@ write_authorized_keys() {
 }
 
 # Prints the groups to join, one per line: the base ones and those the
-# variants declare. Text after # is a comment.
+# variants and the box declare. Text after # is a comment.
 read_wanted_groups() {
-    local file line group
+    local directory file line group
     printf '%s\n' "${BASE_GROUPS[@]}"
-    for file in "$GROUP_DIRECTORY"/*.conf; do
-        while IFS= read -r line || [ -n "$line" ]; do
-            read -r group _ <<< "${line%%#*}" || true
-            [ -z "$group" ] || echo "$group"
-        done < "$file"
+    for directory in "${GROUP_DIRECTORIES[@]}"; do
+        for file in "$directory"/*.conf; do
+            while IFS= read -r line || [ -n "$line" ]; do
+                read -r group _ <<< "${line%%#*}" || true
+                [ -z "$group" ] || echo "$group"
+            done < "$file"
+        done
     done
 }
 

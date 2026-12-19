@@ -113,6 +113,12 @@ printf '%s\n' '# groups of a variant' 'extra   # with a comment' 'not-in-this-im
 boot
 [ "$(grep '^gpasswd ' "$LOG")" = "gpasswd -a alan extra" ] || fail "a later boot did not join exactly the new group: $(cat "$LOG")"
 
+echo "local:x:941:" >> "$DB/group"
+mkdir -p "$ROOT/etc/mybox/user-groups.d"
+echo local > "$ROOT/etc/mybox/user-groups.d/50-local.conf"
+boot
+grep -qx "gpasswd -a alan local" "$LOG" || fail "a group the box declares in /etc was not joined: $(cat "$LOG")"
+
 for unusable in John.Doe 9lives git "a b" "$(printf 'x%.0s' {1..33})"; do
     new_box "MYBOX_HOST_USER=$unusable"
     boot

@@ -44,15 +44,18 @@ rendered=$(just --justfile justfile --dry-run start 'x"; echo injected; "' 2>&1)
 [[ $rendered != *injected* ]] || fail "an argument of a host recipe reaches the shell text: $rendered"
 
 export MYBOX_RUN_JUSTFILE=$WORK/run/justfile
-listing=$(MYBOX_JUST_DIR=$RECIPES "$MYBOX")
-for recipe in version list diff reset prune; do
+listing=$(MYBOX_JUST_DIRS=$RECIPES "$MYBOX")
+for recipe in version list diff reset reset-queue reset-cancel prune; do
     grep -qE "^ +$recipe( |\$)" <<< "$listing" || fail "mybox does not list '$recipe': $listing"
 done
 
 mkdir "$WORK/just"
 printf 'show *arguments:\n    @printf "<%%s>" "$@"\n' > "$WORK/just/50-show.just"
-shown=$(MYBOX_JUST_DIR=$WORK/just "$MYBOX" show 'a b' 'c"; echo injected; "' '$(id)')
+shown=$(MYBOX_JUST_DIRS=$WORK/just "$MYBOX" show 'a b' 'c"; echo injected; "' '$(id)')
 [ "$shown" = '<a b><c"; echo injected; "><$(id)>' ] || fail "mybox changed the arguments on the way: $shown"
-MYBOX_JUST_DIR=$WORK/missing "$MYBOX" > /dev/null 2>&1 && fail "mybox ran without a recipe directory"
+MYBOX_JUST_DIRS=$WORK/missing "$MYBOX" > /dev/null 2>&1 && fail "mybox ran without a recipe"
+
+listing=$(MYBOX_JUST_DIRS=$RECIPES:$WORK/just:$WORK/missing "$MYBOX")
+{ grep -qE '^ +version( |$)' <<< "$listing" && grep -qE '^ +show( |$)' <<< "$listing"; } || fail "the box's own recipes are not added to the image's: $listing"
 
 echo "recipes: ok"

@@ -1,36 +1,51 @@
 #!/usr/bin/env bash
-# The command of the box: runs the recipes in /usr/share/mybox/just/*.just as
-# one justfile. Files 00-49 come with the image, 50-99 are local additions.
+# The command of the box: runs the recipes of every *.just file as one
+# justfile. The image's are in /usr/share/mybox/just. A box adds its own in
+# /etc/mybox/just, which is the box's to write; a recipe name can be used once.
 #
 # Recipes receive their arguments as "$1", "$@": the justfile sets
 # positional-arguments, so no recipe has to write an argument into its text.
 #
 # Usage: mybox                     lists the recipes
 #        mybox <recipe> [args...]
-# Environment: MYBOX_JUST_DIR (default /usr/share/mybox/just),
+# Environment: MYBOX_JUST_DIRS (colon separated, default /usr/share/mybox/just:/etc/mybox/just),
 #              MYBOX_RUN_JUSTFILE (default a file in XDG_RUNTIME_DIR, or below /tmp)
 set -euo pipefail
 shopt -s nullglob
 
-readonly RECIPES=${MYBOX_JUST_DIR:-/usr/share/mybox/just}
+readonly RECIPE_DIRS=${MYBOX_JUST_DIRS:-/usr/share/mybox/just:/etc/mybox/just}
 readonly JUSTFILE=${MYBOX_RUN_JUSTFILE:-${XDG_RUNTIME_DIR:-/tmp/mybox-$(id -u)}/mybox/justfile}
 
+# Prints every recipe file, the image's first.
+find_recipe_files() {
+    local directory file
+    local -a directories
+    IFS=: read -ra directories <<< "$RECIPE_DIRS"
+    for directory in "${directories[@]}"; do
+        for file in "$directory"/*.just; do
+            echo "$file"
+        done
+    done
+}
+
 write_justfile() {
-    local module
+    local file
     mkdir -p "$(dirname "$JUSTFILE")"
     {
         printf '# Written by mybox at every run. Do not edit.\n\n'
         printf 'set positional-arguments\n\n'
         printf 'default:\n    @just -f "%s" --list --unsorted\n\n' "$JUSTFILE"
-        for module in "$RECIPES"/*.just; do
-            printf 'import "%s"\n' "$module"
+        while IFS= read -r file; do
+            printf 'import "%s"\n' "$file"
         done
     } > "$JUSTFILE"
 }
 
 main() {
-    [ -d "$RECIPES" ] || { echo "mybox: $RECIPES is missing" >&2; exit 1; }
-    write_justfile
+    local files
+    files=$(find_recipe_files)
+    [ -n "$files" ] || { echo "mybox: no recipes in $RECIPE_DIRS" >&2; exit 1; }
+    write_justfile <<< "$files"
     case ${1:-} in
         '' | -l | --list) exec just -f "$JUSTFILE" --list --unsorted ;;
         *) exec just -f "$JUSTFILE" "$@" ;;

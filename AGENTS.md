@@ -21,7 +21,8 @@ variants/<name>/           an image built FROM the base: its Containerfile and, 
 system/etc, system/usr     image tree (COPY'd); /etc is also the overlay lower
   etc/systemd/system/      links to /dev/null: the units that are masked
   usr/libexec/mybox/       preinit, user-setup, homebrew-setup, flatpak-setup, link-gui-sockets,
-                           etc-list, etc-diff, etc-reset, etc-prune (behind the `mybox` recipes)
+                           etc-list, etc-diff, etc-reset, etc-prune (behind the `mybox` recipes),
+                           apply-etc-reset (run by preinit)
   usr/share/mybox/         Brewfile, just/ (in-container recipes), user-groups.d/
 tests/                     one `*.test.sh` per behaviour, against temporary directories; `just check`
 tests/image/               checks of a built image: check-image.sh runs the scripts of inside/ in a
@@ -133,6 +134,11 @@ and copies the result, because a deletion in a later layer frees nothing.
   `mybox list` / `diff` / `reset` / `prune` work from it. A deleted image file
   is a **whiteout** (char device 0:0) and much of `/etc` is symbolic links
   (enabled units, the timezone), so `find -type f` on the upper misses both.
+- **The upper layer of `/etc` is never edited while the overlay is mounted.**
+  `reset` and `prune apply` append to `/.mybox/etc/reset.queue`; `preinit`
+  runs `apply-etc-reset` before it mounts `/etc`. That script checks every
+  queued path again, never fails the start, and keeps what it could not
+  remove queued.
 - `list`, `diff` and `prune` are run by the login user, who may not read all
   of `/etc`. They answer for the rest and name what they left out (`denied`,
   `Not compared:`); they never guess a state for a file they could not read.
@@ -218,8 +224,10 @@ existing box that edited it will see.
   links and never overwrite a real file. Host mounts go under `/mnt/host/<thing>`,
   the box's own runtime mounts under `/run/mybox/`.
 - Two boxes on one host need different `PublishPort=` host ports.
-- In-container CLI: `mybox` scans `/usr/share/mybox/just/*.just`. Slots 00-49
-  ship with the image, 50-99 are local additions.
+- In-container CLI: `mybox` imports `/usr/share/mybox/just/*.just`, the
+  image's, and `/etc/mybox/just/*.just`, the box's. What a box adds to the
+  image's configuration goes under `/etc/mybox/` (recipes, `user-groups.d`):
+  `/usr` is read-only there, so nothing local can live in `/usr/share`.
 - A recipe never writes one of its parameters into its text as `{{name}}`: just
   pastes it into the shell, where a quote or a semicolon runs as a command.
   Both justfiles set `positional-arguments`; a recipe reads `"$1"` or `"$@"`.

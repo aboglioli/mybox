@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Finds overrides in /etc that no longer override anything, and drops them
-# when asked to: a copy that equals the image's file, which only keeps that
-# file from following later images, and a deletion of a file the image no
-# longer ships. What this user may not read is left alone: etc-list says so.
+# Finds overrides in /etc that no longer override anything, and queues them
+# for removal when asked to: a copy that equals the image's file, which only
+# keeps that file from following later images, and a deletion of a file the
+# image no longer ships. What this user may not read is left alone: etc-list
+# says so. What is already queued is not offered again.
+#
+# The removal is etc-reset's: it happens at the next restart of the box.
 #
 # Usage: etc-prune [apply]
 # Environment: MYBOX_STATE (default /.mybox), MYBOX_LOWER (default /run/mybox/lower)
@@ -11,8 +14,8 @@ shopt -s inherit_errexit
 
 readonly UPPER=${MYBOX_STATE:-/.mybox}/etc/diff
 readonly LOWER=${MYBOX_LOWER:-/run/mybox/lower}/etc
-ETC_LIST=$(dirname "${BASH_SOURCE[0]}")/etc-list
-readonly ETC_LIST
+COMMANDS=$(dirname "${BASH_SOURCE[0]}")
+readonly COMMANDS
 
 die() {
     echo "mybox: $*" >&2
@@ -20,12 +23,14 @@ die() {
 }
 
 main() {
-    local action=${1:-} listing state relative
+    local action=${1:-} listing queued state relative
     local -a dead=()
     [ -z "$action" ] || [ "$action" = apply ] || die "usage: mybox prune [apply]"
 
-    listing=$("$ETC_LIST")
+    listing=$("$COMMANDS/etc-list")
+    queued=$("$COMMANDS/etc-reset" --list)
     while read -r state relative; do
+        if grep --quiet --line-regexp --fixed-strings -- "$relative" <<< "$queued"; then continue; fi
         case $state in
             same) echo "identical to image   $relative" ;;
             deleted)
@@ -47,10 +52,8 @@ main() {
         return
     fi
     [ -w "$UPPER" ] || die "run as root: sudo mybox prune apply"
-    for relative in "${dead[@]}"; do
-        rm -rf "${UPPER:?}/$relative"
-    done
-    echo "Dropped. Restart the box to apply."
+    "$COMMANDS/etc-reset" "${dead[@]}" > /dev/null
+    echo "Queued. Restart the box to apply."
 }
 
 main "$@"

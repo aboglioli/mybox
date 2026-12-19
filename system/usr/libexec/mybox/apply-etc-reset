@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Removes from the upper layer of /etc the paths that `mybox reset` and
+# `mybox prune apply` queued. The pre-init runs it before it mounts /etc: the
+# upper layer of a mounted overlay must not be edited, so this is the one
+# safe moment.
+#
+# A failed reset never stops the box: it starts with the file it had. A queued
+# path that is unsafe is dropped with a message, and one that could not be
+# removed stays queued for the next start.
+#
+# Usage: apply-etc-reset
+# Environment: MYBOX_STATE (default /.mybox)
+set -uo pipefail
+
+readonly UPPER=${MYBOX_STATE:-/.mybox}/etc/diff
+readonly QUEUE=${MYBOX_STATE:-/.mybox}/etc/reset.queue
+
+say() {
+    echo "mybox: reset: $*"
+}
+
+is_relative_path_below_etc() {
+    local relative=$1
+    [ -n "$relative" ] || return 1
+    case "/$relative/" in
+        *//* | */../* | */./*) return 1 ;;
+    esac
+    [[ $relative != /* ]]
+}
+
+# The queue was checked when it was written, and the layer may have changed since.
+has_symlinked_parent() {
+    local parent
+    parent=$(dirname "$1")
+    while [ "$parent" != . ] && [ "$parent" != / ]; do
+        [ ! -L "$UPPER/$parent" ] || return 0
+        parent=$(dirname "$parent")
+    done
+    return 1
+}
+
+main() {
+    local relative
+    local -a failed=()
+    [ -f "$QUEUE" ] || return 0
+    while IFS= read -r relative || [ -n "$relative" ]; do
+        if ! is_relative_path_below_etc "$relative" || has_symlinked_parent "$relative"; then
+            say "skipped the unsafe path '$relative'"
+        elif [ ! -e "$UPPER/$relative" ] && [ ! -L "$UPPER/$relative" ]; then
+            continue
+        elif rm -rf --one-file-system -- "${UPPER:?}/$relative"; then
+            say "/etc/$relative follows the image again"
+        else
+            say "could not remove /etc/$relative; it stays queued"
+            failed+=("$relative")
+        fi
+    done < "$QUEUE"
+
+    if [ "${#failed[@]}" -eq 0 ]; then
+        rm -f "$QUEUE"
+    elif printf '%s\n' "${failed[@]}" > "$QUEUE.new"; then
+        mv -f "$QUEUE.new" "$QUEUE"
+    fi
+    return 0
+}
+
+main "$@"

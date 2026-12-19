@@ -13,7 +13,7 @@ fail() {
 check_boot_chain() {
     /usr/lib/systemd/systemd --version > /dev/null || fail "systemd does not run"
     local command
-    for command in preinit user-setup homebrew-setup flatpak-setup link-gui-sockets etc-list etc-diff etc-reset apply-etc-reset etc-prune; do
+    for command in preinit user-setup homebrew-setup flatpak-setup link-gui-sockets etc-list etc-diff etc-reset apply-etc-reset etc-prune health-check; do
         [ -x "/usr/libexec/mybox/$command" ] || fail "$command is missing or not executable"
     done
     [ -d /.mybox ] || fail "the mount point of the state is missing"

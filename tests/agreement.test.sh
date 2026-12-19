@@ -12,6 +12,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 readonly QUADLET='mybox@.container'
 readonly SCRIPTS=system/usr/libexec/mybox
 readonly UNITS=system/usr/lib/systemd/system
+readonly HEALTH_CHECKS=system/usr/lib/mybox/health.d
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -68,14 +69,16 @@ runtime=$(value_of "$SCRIPTS/preinit" 'readonly RUNTIME=(.*)')
 agree "where the image's /etc is published" "$runtime/lower" \
     "$SCRIPTS/etc-list" 'readonly LOWER=\$\{MYBOX_LOWER:-(.*)\}/etc' \
     "$SCRIPTS/etc-diff" 'readonly LOWER=\$\{MYBOX_LOWER:-(.*)\}/etc' \
-    "$SCRIPTS/etc-prune" 'readonly LOWER=\$\{MYBOX_LOWER:-(.*)\}/etc'
+    "$SCRIPTS/etc-prune" 'readonly LOWER=\$\{MYBOX_LOWER:-(.*)\}/etc' \
+    "$SCRIPTS/health-check" 'readonly LOWER=\$\{MYBOX_LOWER:-(.*)\}/etc'
 
 uid=$(value_of "$QUADLET" 'UserNS=keep-id:uid=([0-9]+),gid=[0-9]+')
 agree "the uid of the login user, which the host account is mapped to" "$uid" \
     "$QUADLET" 'UserNS=keep-id:uid=[0-9]+,gid=([0-9]+)' \
     "$SCRIPTS/user-setup" ' +uid=\$\{MYBOX_UID:-([0-9]+)\}' \
     "$SCRIPTS/user-setup" ' +gid=\$\{MYBOX_GID:-([0-9]+)\}' \
-    "$SCRIPTS/homebrew-setup" ' +echo ([0-9]+)'
+    "$SCRIPTS/homebrew-setup" ' +echo ([0-9]+)' \
+    "$SCRIPTS/health-check" 'readonly LOGIN_UID=([0-9]+)'
 
 port=$(value_of system/etc/ssh/sshd_config.d/50-mybox.conf 'Port ([0-9]+)')
 agree "the port sshd listens on and the host publishes" "$port" \
@@ -83,10 +86,12 @@ agree "the port sshd listens on and the host publishes" "$port" \
 
 marker=$(value_of "$SCRIPTS/homebrew-setup" 'readonly BUNDLE_MARKER=\$\{BUNDLE_MARKER:-(.*)\}')
 agree "the marker of the installed Brewfile" "$marker" \
-    "$UNITS/mybox-homebrew.service" 'ConditionPathExists=\|!(/var/.*)'
+    "$UNITS/mybox-homebrew.service" 'ConditionPathExists=\|!(/var/.*)' \
+    "$HEALTH_CHECKS/20-homebrew" 'readonly MARKER=(.*)'
 marker=$(value_of "$SCRIPTS/flatpak-setup" 'readonly MARKER=(.*)')
 agree "the marker of the added Flathub remote" "$marker" \
-    "$UNITS/flatpak-setup.service" 'ConditionPathExists=!(.*)'
+    "$UNITS/flatpak-setup.service" 'ConditionPathExists=!(.*)' \
+    "$HEALTH_CHECKS/20-flathub" 'readonly MARKER=(.*)'
 
 parent=$(value_of "$SCRIPTS/homebrew-setup" 'readonly PARENT=\$\{HOMEBREW_PARENT:-(.*)\}')
 agree "where brew is installed, looked for and put in PATH" "$parent/.linuxbrew/bin/brew" \

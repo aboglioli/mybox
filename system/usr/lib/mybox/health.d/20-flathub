@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Health check: the first boot added Flathub as a remote.
+#
+# Usage: 20-flathub
+set -euo pipefail
+
+readonly MARKER=/var/lib/mybox/.marks/flatpak-setup.done
+
+main() {
+    [ -e "$MARKER" ] || { echo "Flathub is not added yet, it needs network: journalctl -u flatpak-setup"; exit 1; }
+}
+
+main "$@"

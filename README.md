@@ -523,9 +523,13 @@ quadlet reads its owner's. `just build` builds into it.
 `/etc/mybox/just/*.just`, which are yours: put a `*.just` file there and its
 recipes are `mybox` commands. A recipe name can be used once.
 
+`mybox health` also runs every executable in `/etc/mybox/health.d`: a check of
+yours exits 0 when all is well and otherwise prints why on one line.
+
 | Recipe | What it does |
 |---|---|
 | `version` | the mybox release and commit this box runs (also `IMAGE_VERSION` in `/etc/os-release`) |
+| `health` | whether the box is as it should be: its root, its login user, its units, Flathub and Homebrew, one line per check |
 | `list` | what this box changed in `/etc`: files, links and deletions, each `local`, `changed`, `same` or `deleted`; `denied` is what only root may read |
 | `diff [path]` | every name in `/etc` that differs from the image's, or one file as a diff |
 | `reset <path>...` | queue paths of `/etc` to follow the image again at the next restart (as root) |

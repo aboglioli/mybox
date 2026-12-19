@@ -30,8 +30,9 @@ RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/
 COPY system/etc/locale.gen /etc/locale.gen
 RUN locale-gen && rm -rf /usr/share/i18n
 
-# Remove what a box does not use, then prove that what stays still loads and
-# that no wanted package went with the rest.
+# Remove what a box does not use, then prove that what stays still loads,
+# that no wanted package went with the rest, and that nothing still depends
+# on a package nobody chose to remove.
 # pacman's database moves to /usr: it describes the image, and /var is the
 # box's. tmpfiles.d/mybox.conf links it back at every boot.
 COPY build /build
@@ -40,6 +41,7 @@ RUN /build/trim-root /build/remove-packages.txt /etc/pacman.d/mybox-noextract.co
     ln -s ../../usr/lib/pacman /var/lib/pacman && \
     /build/check-libraries /build/missing-libraries.txt && \
     /build/check-packages /build/packages.txt && \
+    /build/check-dependencies /build/remove-packages.txt && \
     rm -rf /build
 
 # The private half of the keyring's master key, which pacman-key --init made,
@@ -63,8 +65,10 @@ ENV LANG=en_US.UTF-8 \
 
 # /.mybox is where the quadlet mounts the state of the box. The capabilities
 # are what rootless podman inside the box maps its ids with. The settings
-# schemas are compiled again so that the override shipped above counts.
+# schemas are compiled again so that the override shipped above counts, and
+# the sudoers file gets the mode sudo asks for, which git cannot record.
 RUN mkdir -p /.mybox && \
+    chmod 0440 /etc/sudoers.d/wheel && \
     glib-compile-schemas /usr/share/glib-2.0/schemas && \
     setcap cap_setuid+ep /usr/bin/newuidmap && \
     setcap cap_setgid+ep /usr/bin/newgidmap

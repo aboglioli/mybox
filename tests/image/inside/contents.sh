@@ -4,6 +4,7 @@
 #
 # Usage: contents.sh
 set -euo pipefail
+shopt -s inherit_errexit
 
 fail() {
     echo "contents: FAIL $*" >&2
@@ -13,7 +14,7 @@ fail() {
 check_boot_chain() {
     /usr/lib/systemd/systemd --version > /dev/null || fail "systemd does not run"
     local command
-    for command in preinit user-setup homebrew-setup flatpak-setup link-gui-sockets etc-list etc-diff etc-reset apply-etc-reset etc-prune health-check; do
+    for command in preinit user-setup homebrew-setup flatpak-setup link-gui-sockets etc-list etc-diff etc-reset apply-etc-reset etc-prune health-check status version; do
         [ -x "/usr/libexec/mybox/$command" ] || fail "$command is missing or not executable"
     done
     [ -d /.mybox ] || fail "the mount point of the state is missing"
@@ -94,11 +95,28 @@ check_sshd() {
     grep -qi '^kexalgorithms mlkem768x25519-sha256,' <<< "$settings" || fail "sshd does not offer OpenSSH's default key exchange"
 }
 
+# What the image configures is read by the programs it is for, so a mistake
+# shows here and not as a login without sudo or a unit that never starts.
+check_configuration_parses() {
+    local file
+    visudo --check --strict > /dev/null || fail "sudo refuses the sudoers files: $(visudo --check --strict 2>&1 | head -n 3)"
+    for file in /etc/fish/conf.d/*.fish; do
+        fish --no-execute "$file" || fail "fish cannot parse $file"
+    done
+    for file in /etc/profile.d/editor.sh /etc/profile.d/gpg.sh /etc/profile.d/homebrew.sh /etc/profile.d/xdg.sh; do
+        sh -n "$file" || fail "sh cannot parse $file"
+    done
+    systemd-analyze verify /usr/lib/systemd/system/mybox-*.service /usr/lib/systemd/system/flatpak-setup.service \
+        /usr/lib/systemd/system/proc-unmask.service || fail "systemd finds a mistake in a unit of the image"
+    systemd-tmpfiles --dry-run --create /usr/lib/tmpfiles.d/mybox.conf > /dev/null || fail "systemd-tmpfiles refuses mybox.conf"
+}
+
 main() {
     check_boot_chain
     check_build_identity
     check_enabled_units
     check_sshd
+    check_configuration_parses
     check_desktop_and_graphics
     check_toolchain
     check_trim

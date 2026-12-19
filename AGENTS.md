@@ -22,7 +22,8 @@ system/etc, system/usr     image tree (COPY'd); /etc is also the overlay lower
   etc/systemd/system/      links to /dev/null: the units that are masked
   usr/libexec/mybox/       preinit, user-setup, homebrew-setup, flatpak-setup, link-gui-sockets,
                            etc-list, etc-diff, etc-reset, etc-prune (behind the `mybox` recipes),
-                           apply-etc-reset (run by preinit)
+                           apply-etc-reset (run by preinit), health-check
+  usr/lib/mybox/health.d/  one executable per check that `mybox health` adds to its own
   usr/share/mybox/         Brewfile, just/ (in-container recipes), user-groups.d/
 tests/                     one `*.test.sh` per behaviour, against temporary directories; `just check`
 tests/image/               checks of a built image: check-image.sh runs the scripts of inside/ in a
@@ -228,6 +229,13 @@ existing box that edited it will see.
   image's, and `/etc/mybox/just/*.just`, the box's. What a box adds to the
   image's configuration goes under `/etc/mybox/` (recipes, `user-groups.d`):
   `/usr` is read-only there, so nothing local can live in `/usr/share`.
+- `mybox health` is the one definition of a healthy box: `check-boot` runs it,
+  and so does a user. A check that the root model needs is a function of
+  `health-check`. A check of something the image ships (a first-boot step, a
+  service of a variant) is an executable in `usr/lib/mybox/health.d`, named
+  `NN-<what>`: exit 0 when well, otherwise one line that says why and where to
+  look. It only reads, needs no root and no remote service, and a state the
+  owner chose (a masked unit) is healthy.
 - A recipe never writes one of its parameters into its text as `{{name}}`: just
   pastes it into the shell, where a quote or a semicolon runs as a command.
   Both justfiles set `positional-arguments`; a recipe reads `"$1"` or `"$@"`.

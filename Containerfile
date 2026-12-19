@@ -30,7 +30,8 @@ RUN echo "Server=https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}/\$repo/os/
 COPY system/etc/locale.gen /etc/locale.gen
 RUN locale-gen && rm -rf /usr/share/i18n
 
-# Remove what a box does not use, then prove that what stays still loads.
+# Remove what a box does not use, then prove that what stays still loads and
+# that no wanted package went with the rest.
 # pacman's database moves to /usr: it describes the image, and /var is the
 # box's. tmpfiles.d/mybox.conf links it back at every boot.
 COPY build /build
@@ -38,6 +39,7 @@ RUN /build/trim-root /build/remove-packages.txt /etc/pacman.d/mybox-noextract.co
     mv /var/lib/pacman /usr/lib/pacman && \
     ln -s ../../usr/lib/pacman /var/lib/pacman && \
     /build/check-libraries /build/missing-libraries.txt && \
+    /build/check-packages /build/packages.txt && \
     rm -rf /build
 
 # The private half of the keyring's master key, which pacman-key --init made,

@@ -14,10 +14,12 @@ The instance name is the box's hostname, container name and state directory
 ```
 Containerfile              base image: install and trim, then a flattened final stage; it only wires
 build/                     what the build reads and runs: packages.txt (what is installed, and why),
-                           remove-packages.txt and trim-root, check-libraries, check-root
+                           remove-packages.txt and trim-root, check-libraries, check-packages,
+                           check-root, install-variant
 mybox@.container           quadlet template (persistence is part of it, always on)
 container/*.conf           opt-in drop-ins, symlinked per box by `just install`
-variants/<name>/           an image built FROM the base: its Containerfile and, in rootfs/, its files
+variants/<name>/           what a variant adds to the base: packages.txt and, in rootfs/, its files
+variants/Containerfile     the one build file of every variant; it runs build/install-variant
 system/etc, system/usr     image tree (COPY'd); /etc is also the overlay lower
   etc/systemd/system/      links to /dev/null: the units that are masked
   usr/libexec/mybox/       preinit, user-setup, homebrew-setup, flatpak-setup, link-gui-sockets,
@@ -197,8 +199,7 @@ login out.
 - **Do not use `Upholds=`** on units with a failable `Condition*=` or
   `Type=oneshot`: a skipped start counts as inactive and it busy-loops (one such
   unit restarted 27,380 times in 4.8 h in a sibling project). Plain `Wants=`.
-- Optional units belong to the variant that ships their package: enable at its
-  build time.
+- Optional units belong to the variant that ships their package, in its preset.
 
 ## Rebasing an existing box
 
@@ -218,8 +219,13 @@ existing box that edited it will see.
   needs it, with the reason in that group's comment. The Containerfile holds no
   package names and no rationale: it wires files and scripts.
 - Everything a variant adds lives in `variants/<name>/`: packages in its
-  Containerfile, files in its `rootfs/` (tmpfiles, `user-groups.d`, units). The
-  base holds nothing for a package it does not install.
+  `packages.txt`, files in its `rootfs/` (preset, tmpfiles, `user-groups.d`,
+  health checks, recipes). A variant has no build file of its own:
+  `variants/Containerfile` builds all of them and `tests/variants.test.sh`
+  checks their layout. The base holds nothing for a package it does not install.
+- A variant turns its units on with a preset numbered below 50, never with
+  `systemctl enable` in a build step: `install-variant` runs `preset-all`, and
+  the base's `50-mybox.preset` ends with `disable *`.
 - Drop-ins: GUI, GPU, devices, image variant, ports. A real file of the same
   name replaces a shipped symlink; `just install` and `just sync` only manage
   links and never overwrite a real file. Host mounts go under `/mnt/host/<thing>`,

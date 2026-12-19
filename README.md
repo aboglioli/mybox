@@ -305,10 +305,13 @@ linking, native modules and tree-sitter parsers compile out of the box. Perl,
 autotools and debuggers are not included: take them from Homebrew, or from
 pacman in a variant.
 
-**Variants** are directories under `variants/`: a Containerfile that starts
-`FROM` the base, and a `rootfs/` with the files the variant ships. The base pins Arch to one snapshot date and keeps that mirrorlist,
-so `pacman -Sy <pkg>` in a variant never partially upgrades it. Only the
-added layers take extra disk.
+**Variants** are directories under `variants/`: a `packages.txt` with the
+packages to add and a `rootfs/` with the files the variant ships, among them
+the preset that turns its units on. One `variants/Containerfile` builds any of
+them on top of the base, so a new variant is a new directory
+(`variants/README.md`). The base pins Arch to one snapshot date and keeps that
+mirrorlist, so a variant never partially upgrades it. Only the added layers
+take extra disk.
 
 The base is trimmed: packages nothing in a box uses are removed, and some
 files of the others (static libraries, language-binding sources, translator

@@ -1,0 +1,15 @@
+# A variant of mybox: the base image, with the packages and files of one
+# directory of variants/ added. There is one build file for all of them, so a
+# new variant is a new directory. Built from the root of the repository:
+#
+#   just build-variant <name>
+#
+# What a variant directory holds is in variants/README.md.
+ARG BASE=ghcr.io/aboglioli/mybox:latest
+FROM ${BASE}
+
+ARG VARIANT
+RUN --mount=type=bind,source=.,target=/run/src \
+    /run/src/build/install-variant "/run/src/variants/${VARIANT}"
+
+LABEL org.opencontainers.image.title="mybox-${VARIANT}"

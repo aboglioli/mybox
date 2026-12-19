@@ -1,0 +1,17 @@
+# KVM, libvirt and QEMU in the box. 40-virt.conf selects the image and passes
+# /dev/kvm.
+
+# The daemons and the x86 system emulator; virt-manager is the window to them.
+libvirt
+qemu-base
+qemu-system-x86
+virt-manager
+
+# What a guest needs around it: UEFI firmware, an emulated TPM, DHCP and DNS
+# for libvirt's networks with their firewall rules, and the host's hardware
+# description that libvirt reads.
+edk2-ovmf
+swtpm
+dnsmasq
+iptables-nft
+dmidecode

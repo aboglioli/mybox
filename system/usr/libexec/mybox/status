@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Prints what this box is, on a few lines: its image, whether it is up, its
+# login user, how far its /etc is from the image's, the GPUs it was given and
+# whether Homebrew is there. It reads only and needs no root; a line it
+# cannot find out says so instead of guessing.
+#
+# `mybox health` is the judgement; this is the description.
+#
+# Usage: status
+# Environment: MYBOX_DEV (default /dev); see box-paths.sh and box-settings.sh
+set -uo pipefail
+shopt -s nullglob
+
+COMMANDS=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+readonly COMMANDS
+# shellcheck source=box-paths.sh
+source "$COMMANDS/box-paths.sh"
+# shellcheck source=box-settings.sh
+source "$COMMANDS/box-settings.sh"
+
+readonly DEVICES=${MYBOX_DEV:-/dev}
+
+# line <label> <text>
+line() {
+    printf '%-9s %s\n' "$1" "$2"
+}
+
+describe_image() {
+    local version
+    version=$("$COMMANDS/version") || version="unknown"
+    line image "${version//$'\n'/, }"
+}
+
+describe_box() {
+    local state since
+    state=$(systemctl is-system-running 2> /dev/null)
+    since=$(systemctl show --property UserspaceTimestamp --value 2> /dev/null)
+    line box "$(uname --nodename), ${state:-unknown}${since:+ since $since}"
+}
+
+describe_user() {
+    local entry name
+    if entry=$(getent passwd "$DEFAULT_LOGIN_UID"); then
+        name=${entry%%:*}
+        line user "$name (uid $DEFAULT_LOGIN_UID), in $(id -nG "$name")"
+    else
+        line user "no account has uid $DEFAULT_LOGIN_UID yet"
+    fi
+}
+
+# Counted from the upper layer and the queue, which any user may list.
+describe_etc() {
+    local changed queued=0
+    if [ ! -d "$ETC_UPPER" ]; then
+        line etc "not an overlay"
+        return
+    fi
+    changed=$(find "$ETC_UPPER" -mindepth 1 \( -type f -o -type l -o -type c \) 2> /dev/null | wc -l)
+    [ ! -f "$ETC_RESET_QUEUE" ] || queued=$(wc -l < "$ETC_RESET_QUEUE")
+    line etc "$changed paths differ from the image's, $queued queued for reset"
+}
+
+describe_gpus() {
+    local node
+    local -a nodes=()
+    for node in "$DEVICES"/dri/renderD*; do
+        nodes+=("$(basename "$node")")
+    done
+    if [ "${#nodes[@]}" -eq 0 ]; then
+        line gpu "none: install the box with 20-gpu"
+    elif [ -e "$DEVICES/nvidiactl" ]; then
+        line gpu "${nodes[*]}, with NVIDIA's driver"
+    else
+        line gpu "${nodes[*]}"
+    fi
+}
+
+describe_homebrew() {
+    if [ -e "$BREWFILE_MARKER" ]; then
+        line homebrew "installed, with the Brewfile"
+    else
+        line homebrew "not installed yet: journalctl -u mybox-homebrew"
+    fi
+}
+
+main() {
+    describe_image
+    describe_box
+    describe_user
+    describe_etc
+    describe_gpus
+    describe_homebrew
+}
+
+main "$@"

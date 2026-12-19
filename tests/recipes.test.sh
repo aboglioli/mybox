@@ -6,6 +6,7 @@
 # The single-quoted texts below are recipe text and arguments, written out on purpose.
 # shellcheck disable=SC2016
 set -euo pipefail
+shopt -s inherit_errexit
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 readonly MYBOX=$PWD/system/usr/local/bin/mybox
@@ -45,7 +46,7 @@ rendered=$(just --justfile justfile --dry-run start 'x"; echo injected; "' 2>&1)
 
 export MYBOX_RUN_JUSTFILE=$WORK/run/justfile
 listing=$(MYBOX_JUST_DIRS=$RECIPES "$MYBOX")
-for recipe in version health list diff reset reset-queue reset-cancel prune; do
+for recipe in status version health list diff reset reset-queue reset-cancel prune; do
     grep -qE "^ +$recipe( |\$)" <<< "$listing" || fail "mybox does not list '$recipe': $listing"
 done
 

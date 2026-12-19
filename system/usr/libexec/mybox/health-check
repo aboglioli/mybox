@@ -10,15 +10,20 @@
 # its checks to the first directory and a box to the second.
 #
 # Usage: health-check
-# Environment: MYBOX_HEALTH_DIRS (colon separated, default /usr/lib/mybox/health.d:/etc/mybox/health.d),
-#              MYBOX_LOWER (default /run/mybox/lower)
+# Environment: MYBOX_HEALTH_DIRS (colon separated, default /usr/lib/mybox/health.d:/etc/mybox/health.d);
+#              see box-paths.sh and box-settings.sh
 set -uo pipefail
 shopt -s nullglob
 
+COMMANDS=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+readonly COMMANDS
+# shellcheck source=box-paths.sh
+source "$COMMANDS/box-paths.sh"
+# shellcheck source=box-settings.sh
+source "$COMMANDS/box-settings.sh"
+
 readonly HEALTH_DIRS=${MYBOX_HEALTH_DIRS:-/usr/lib/mybox/health.d:/etc/mybox/health.d}
-readonly LOWER=${MYBOX_LOWER:-/run/mybox/lower}/etc
 readonly STATE_TREES=(/var /opt)
-readonly LOGIN_UID=1000
 readonly CHECK_TIMEOUT_SECONDS=60
 
 failures=0
@@ -38,7 +43,7 @@ check() {
 
 etc_is_the_overlay() {
     [ "$(findmnt --noheadings --output FSTYPE /etc)" = overlay ] || { echo "/etc is not an overlay, so what is written to it ends with the container"; return 1; }
-    [ -d "$LOWER" ] || { echo "$LOWER is missing, so list, diff and prune have nothing to compare with"; return 1; }
+    [ -d "$ETC_LOWER" ] || { echo "$ETC_LOWER is missing, so list, diff and prune have nothing to compare with"; return 1; }
 }
 
 usr_is_read_only() {
@@ -55,7 +60,7 @@ state_trees_are_mounted() {
 }
 
 login_user_exists() {
-    getent passwd "$LOGIN_UID" > /dev/null || { echo "no account has uid $LOGIN_UID: journalctl -u mybox-user-setup"; return 1; }
+    getent passwd "$DEFAULT_LOGIN_UID" > /dev/null || { echo "no account has uid $DEFAULT_LOGIN_UID: journalctl -u mybox-user-setup"; return 1; }
 }
 
 every_unit_started() {

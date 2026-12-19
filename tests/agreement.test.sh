@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Values that two files must agree on but cannot share: one side is a quadlet
-# or a unit, the other a script that runs somewhere else. Each side states the
-# value; this compares them, so that changing one without the other fails
-# here and not in a box.
+# Values that two files must agree on but cannot share: one side is a quadlet,
+# a unit or the Containerfile, the other the scripts' one statement of the
+# value, in a file they source. This compares them, so that changing one
+# without the other fails here and not in a box. What the scripts share among
+# themselves needs no comparison: it is stated once.
 # The single-quoted texts below are patterns, with $ and \ meant for sed.
 # shellcheck disable=SC2016,SC1003
 set -euo pipefail
+shopt -s inherit_errexit
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -46,58 +48,48 @@ agree "the image a box runs, a local build tags and the boot check replaces" "$i
     tests/image/check-boot.sh 'readonly IMAGE=\$\{MYBOX_IMAGE:-(.*)\}' \
     tests/image/check-boot.sh ' +(.*)\) word=\$IMAGE ;;'
 
-state=$(value_of "$QUADLET" 'Volume=/srv/users/%U/%i:(.*)')
+# stated_by <library> <name>: what the scripts' one statement of a value is,
+# without the overrides the tests use.
+stated_by() {
+    env --unset=MYBOX_STATE --unset=MYBOX_RUNTIME --unset=MYBOX_LOWER --unset=MYBOX_MARKS \
+        bash -c 'source "$1" && printf "%s" "${!2}"' bash "$SCRIPTS/$1" "$2"
+}
+
+state=$(stated_by box-paths.sh BOX_STATE)
 agree "where the state of the box is mounted" "$state" \
-    "$SCRIPTS/preinit" 'readonly STATE=(.*)' \
-    Containerfile 'RUN mkdir -p (/[^ /]*) && \\' \
-    "$SCRIPTS/etc-list" 'readonly UPPER=\$\{MYBOX_STATE:-(.*)\}/etc/diff' \
-    "$SCRIPTS/etc-reset" 'readonly UPPER=\$\{MYBOX_STATE:-(.*)\}/etc/diff' \
-    "$SCRIPTS/etc-prune" 'readonly UPPER=\$\{MYBOX_STATE:-(.*)\}/etc/diff' \
-    "$SCRIPTS/apply-etc-reset" 'readonly UPPER=\$\{MYBOX_STATE:-(.*)\}/etc/diff'
-
-queue=$(value_of "$SCRIPTS/etc-reset" 'readonly QUEUE=\$\{MYBOX_STATE:-.*\}(/.*)')
-agree "where the resets of /etc wait for a restart" "$queue" \
-    "$SCRIPTS/apply-etc-reset" 'readonly QUEUE=\$\{MYBOX_STATE:-.*\}(/.*)'
-
-apply=$(value_of "$SCRIPTS/preinit" 'readonly APPLY_ETC_RESET=(.*)')
-[ -x "system$apply" ] || fail "the pre-init applies resets with $apply, which the image does not ship"
+    "$QUADLET" 'Volume=/srv/users/%U/%i:(.*)' \
+    Containerfile 'RUN mkdir -p (/[^ /]*) && \\'
 
 agree "the first program of the box" /usr/libexec/mybox/preinit "$QUADLET" 'Exec=(.*)'
 [ -x "$SCRIPTS/preinit" ] || fail "the pre-init is not executable"
 
-runtime=$(value_of "$SCRIPTS/preinit" 'readonly RUNTIME=(.*)')
-agree "where the image's /etc is published" "$runtime/lower" \
-    "$SCRIPTS/etc-list" 'readonly LOWER=\$\{MYBOX_LOWER:-(.*)\}/etc' \
-    "$SCRIPTS/etc-diff" 'readonly LOWER=\$\{MYBOX_LOWER:-(.*)\}/etc' \
-    "$SCRIPTS/etc-prune" 'readonly LOWER=\$\{MYBOX_LOWER:-(.*)\}/etc' \
-    "$SCRIPTS/health-check" 'readonly LOWER=\$\{MYBOX_LOWER:-(.*)\}/etc'
-
-uid=$(value_of "$QUADLET" 'UserNS=keep-id:uid=([0-9]+),gid=[0-9]+')
+uid=$(stated_by box-settings.sh DEFAULT_LOGIN_UID)
 agree "the uid of the login user, which the host account is mapped to" "$uid" \
-    "$QUADLET" 'UserNS=keep-id:uid=[0-9]+,gid=([0-9]+)' \
-    "$SCRIPTS/user-setup" ' +uid=\$\{MYBOX_UID:-([0-9]+)\}' \
-    "$SCRIPTS/user-setup" ' +gid=\$\{MYBOX_GID:-([0-9]+)\}' \
-    "$SCRIPTS/homebrew-setup" ' +echo ([0-9]+)' \
-    "$SCRIPTS/health-check" 'readonly LOGIN_UID=([0-9]+)'
+    "$QUADLET" 'UserNS=keep-id:uid=([0-9]+),gid=[0-9]+' \
+    "$QUADLET" 'UserNS=keep-id:uid=[0-9]+,gid=([0-9]+)'
 
 port=$(value_of system/etc/ssh/sshd_config.d/50-mybox.conf 'Port ([0-9]+)')
 agree "the port sshd listens on and the host publishes" "$port" \
     container/85-ports.conf 'PublishPort=[0-9]+:([0-9]+)'
 
-marker=$(value_of "$SCRIPTS/homebrew-setup" 'readonly BUNDLE_MARKER=\$\{BUNDLE_MARKER:-(.*)\}')
+marker=$(stated_by box-paths.sh BREWFILE_MARKER)
 agree "the marker of the installed Brewfile" "$marker" \
-    "$UNITS/mybox-homebrew.service" 'ConditionPathExists=\|!(/var/.*)' \
-    "$HEALTH_CHECKS/20-homebrew" 'readonly MARKER=(.*)'
-marker=$(value_of "$SCRIPTS/flatpak-setup" 'readonly MARKER=(.*)')
+    "$UNITS/mybox-homebrew.service" 'ConditionPathExists=\|!(/var/.*)'
+marker=$(stated_by box-paths.sh FLATHUB_MARKER)
 agree "the marker of the added Flathub remote" "$marker" \
-    "$UNITS/flatpak-setup.service" 'ConditionPathExists=!(.*)' \
-    "$HEALTH_CHECKS/20-flathub" 'readonly MARKER=(.*)'
+    "$UNITS/flatpak-setup.service" 'ConditionPathExists=!(.*)'
 
 parent=$(value_of "$SCRIPTS/homebrew-setup" 'readonly PARENT=\$\{HOMEBREW_PARENT:-(.*)\}')
 agree "where brew is installed, looked for and put in PATH" "$parent/.linuxbrew/bin/brew" \
     "$UNITS/mybox-homebrew.service" 'ConditionPathExists=\|!(/home/.*)' \
     system/etc/profile.d/homebrew.sh 'if \[ -x ([^ ]+) \].*' \
     system/etc/fish/conf.d/60-homebrew.fish 'if test -x ([^;]+);.*'
+
+# A path that only one file may state is stated nowhere else.
+restated=$(grep --recursive --line-number --extended-regexp '(/\.mybox|/run/mybox|/var/lib/mybox/\.marks|reset\.queue)' \
+    "$SCRIPTS" "$HEALTH_CHECKS" | grep --invert-match --extended-regexp '^[^:]+/box-paths\.sh:|^[^:]+:[0-9]+:[[:space:]]*#' || true)
+[ -z "$restated" ] || fail "a path of box-paths.sh is written out again:
+$restated"
 
 default_drop_ins=$(value_of host/install-box 'readonly DEFAULT_DROP_INS=\$\{MYBOX_DROPINS:-(.*)\}')
 for drop_in in $default_drop_ins; do

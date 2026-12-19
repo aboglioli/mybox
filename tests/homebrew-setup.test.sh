@@ -3,6 +3,7 @@
 # in a temporary directory: what it runs and in which order, that a second
 # run does nothing, and that a failed bundle is retried without a new clone.
 set -euo pipefail
+shopt -s inherit_errexit
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 readonly SETUP=$PWD/system/usr/libexec/mybox/homebrew-setup
@@ -52,7 +53,8 @@ export PATH=$WORK/bin:$PATH
 export LOG=$WORK/log
 export HOMEBREW_PARENT=$WORK/linuxbrew
 export BREWFILE=$WORK/Brewfile
-export BUNDLE_MARKER=$WORK/state/homebrew-bundle.done
+export MYBOX_MARKS=$WORK/state
+readonly BUNDLE_MARKER=$MYBOX_MARKS/homebrew-bundle.done
 export MYBOX_INIT_ENVIRON=$WORK/environ
 readonly PREFIX=$HOMEBREW_PARENT/.linuxbrew
 : > "$BREWFILE"

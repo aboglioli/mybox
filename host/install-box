@@ -16,22 +16,17 @@
 #   +<drop-in>    the default set and these
 #   <drop-in>     exactly these
 # Environment: MYBOX_DROPINS (the default set),
-#              MYBOX_QUADLET_DIR (default $XDG_CONFIG_HOME/containers/systemd, else ~/.config/...)
+#              see quadlets.sh
 set -euo pipefail
 shopt -s inherit_errexit nullglob
 
-SOURCE=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
-readonly SOURCE
-readonly QUADLETS=${MYBOX_QUADLET_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd}
+# shellcheck source=quadlets.sh
+source "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/quadlets.sh"
+
 readonly DEFAULT_DROP_INS=${MYBOX_DROPINS:-01-boot 05-user 20-gpu 30-nvidia 85-ports}
 
 # The drop-ins this box gets, set once by select_drop_ins.
 drop_ins=()
-
-die() {
-    echo "mybox: $*" >&2
-    exit 1
-}
 
 # The name is also the hostname of the box.
 require_hostname() {
@@ -52,7 +47,7 @@ select_drop_ins() {
         drop_ins=("$@")
     fi
     for drop_in in "${drop_ins[@]}"; do
-        [ -f "$SOURCE/container/$drop_in.conf" ] || die "there is no drop-in container/$drop_in.conf"
+        [ -f "$CHECKOUT/container/$drop_in.conf" ] || die "there is no drop-in container/$drop_in.conf"
     done
 }
 
@@ -64,10 +59,10 @@ is_selected() {
     return 1
 }
 
-link_template() {
+link_box() {
     local name=$1
+    link_template
     mkdir -p "$QUADLETS/mybox@$name.container.d"
-    ln -sfn "$SOURCE/mybox@.container" "$QUADLETS/mybox@.container"
     ln -sfn mybox@.container "$QUADLETS/mybox@$name.container"
 }
 
@@ -79,7 +74,7 @@ link_drop_ins() {
             echo "    keeping local $drop_in.conf"
             continue
         fi
-        ln -sfn "$SOURCE/container/$drop_in.conf" "$file"
+        ln -sfn "$CHECKOUT/container/$drop_in.conf" "$file"
     done
 }
 
@@ -107,7 +102,7 @@ main() {
     require_hostname "$name"
     select_drop_ins "$@"
 
-    link_template "$name"
+    link_box "$name"
     link_drop_ins "$QUADLETS/mybox@$name.container.d"
     remove_unselected_links "$QUADLETS/mybox@$name.container.d"
     systemctl --user daemon-reload

@@ -7,66 +7,43 @@
 # Usage: etc-reset <path-below-/etc>...   queue paths
 #        etc-reset --list                  print what is queued
 #        etc-reset --cancel                drop the queue
-# Environment: MYBOX_STATE (default /.mybox)
+# Environment: see box-paths.sh
 set -euo pipefail
 shopt -s inherit_errexit
 
-readonly UPPER=${MYBOX_STATE:-/.mybox}/etc/diff
-readonly QUEUE=${MYBOX_STATE:-/.mybox}/etc/reset.queue
-
-die() {
-    echo "mybox: $*" >&2
-    exit 1
-}
-
-require_root() {
-    [ -w "$(dirname "$QUEUE")" ] || die "run as root: sudo mybox $*"
-}
-
-# Prints the path relative to /etc, or ends the script: nothing outside the
-# upper layer may be named.
-read_relative_path() {
-    local relative=${1#/}
-    relative=${relative#etc/}
-    { [ -n "$relative" ] && [ "$relative" != etc ]; } || die "give a path below /etc"
-    case "/$relative/" in
-        *//* | */../* | */./*) die "refusing '$1': give a path below /etc, without . or .." ;;
-    esac
-    [[ $relative != *$'\n'* ]] || die "refusing a path with a line break"
-    echo "$relative"
-}
-
-# A symlinked directory on the way would lead the removal out of the layer.
-require_path_inside_upper() {
-    local relative=$1 parent
-    parent=$(dirname "$relative")
-    while [ "$parent" != . ] && [ "$parent" != / ]; do
-        [ ! -L "$UPPER/$parent" ] || die "refusing '$relative': /etc/$parent is a symbolic link"
-        parent=$(dirname "$parent")
-    done
-}
+COMMANDS=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+readonly COMMANDS
+# shellcheck source=box-paths.sh
+source "$COMMANDS/box-paths.sh"
+# shellcheck source=operator.sh
+source "$COMMANDS/operator.sh"
+# shellcheck source=etc-path.sh
+source "$COMMANDS/etc-path.sh"
 
 is_queued() {
-    [ -f "$QUEUE" ] && grep --quiet --line-regexp --fixed-strings -- "$1" "$QUEUE"
+    [ -f "$ETC_RESET_QUEUE" ] && grep --quiet --line-regexp --fixed-strings -- "$1" "$ETC_RESET_QUEUE"
 }
 
 queue_path() {
-    local relative
-    relative=$(read_relative_path "$1")
-    require_path_inside_upper "$relative"
-    if [ ! -e "$UPPER/$relative" ] && [ ! -L "$UPPER/$relative" ]; then
+    local relative parent
+    relative=$(read_path_below_etc "$1")
+    is_safe_path_below_etc "$relative" || die "refusing '$1': give a path below /etc, without . or .."
+    if parent=$(find_symlinked_parent "$relative"); then
+        die "refusing '$relative': /etc/$parent is a symbolic link"
+    fi
+    if [ ! -e "$ETC_UPPER/$relative" ] && [ ! -L "$ETC_UPPER/$relative" ]; then
         echo "/etc/$relative is not changed in this box: it already comes from the image."
     elif is_queued "$relative"; then
         echo "/etc/$relative is already queued."
     else
-        echo "$relative" >> "$QUEUE"
+        echo "$relative" >> "$ETC_RESET_QUEUE"
         echo "/etc/$relative will follow the image again."
     fi
 }
 
 queue_paths() {
     local path
-    [ -d "$UPPER" ] || die "$UPPER is missing: /etc is not the overlay"
+    [ -d "$ETC_UPPER" ] || die "$ETC_UPPER is missing: /etc is not the overlay"
     require_root "reset ..."
     for path in "$@"; do
         queue_path "$path"
@@ -75,12 +52,12 @@ queue_paths() {
 }
 
 print_queue() {
-    [ ! -f "$QUEUE" ] || cat "$QUEUE"
+    [ ! -f "$ETC_RESET_QUEUE" ] || cat "$ETC_RESET_QUEUE"
 }
 
 cancel_queue() {
     require_root "reset-cancel"
-    rm -f "$QUEUE"
+    rm -f "$ETC_RESET_QUEUE"
     echo "Nothing is queued any more."
 }
 

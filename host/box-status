@@ -2,11 +2,12 @@
 # Prints the state of the unit and of the container of every installed box.
 #
 # Usage: box-status
-# Environment: MYBOX_QUADLET_DIR (default $XDG_CONFIG_HOME/containers/systemd, else ~/.config/...)
+# Environment: see quadlets.sh
 set -uo pipefail
 shopt -s nullglob
 
-readonly QUADLETS=${MYBOX_QUADLET_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd}
+# shellcheck source=quadlets.sh
+source "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/quadlets.sh"
 
 main() {
     local file name unit container

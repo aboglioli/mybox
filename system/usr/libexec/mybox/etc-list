@@ -14,31 +14,35 @@
 # device 0:0.
 #
 # Usage: etc-list
-# Environment: MYBOX_STATE (default /.mybox), MYBOX_LOWER (default /run/mybox/lower)
+# Environment: see box-paths.sh
 set -euo pipefail
 shopt -s inherit_errexit
 
-readonly UPPER=${MYBOX_STATE:-/.mybox}/etc/diff
-readonly LOWER=${MYBOX_LOWER:-/run/mybox/lower}/etc
+COMMANDS=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+readonly COMMANDS
+# shellcheck source=box-paths.sh
+source "$COMMANDS/box-paths.sh"
+# shellcheck source=operator.sh
+source "$COMMANDS/operator.sh"
 
 # A directory is listed, with a closing slash, only when it cannot be entered.
 state_of() {
     local relative=$1
     if [[ $relative == */ ]]; then
         echo denied
-    elif [ -c "$UPPER/$relative" ]; then
+    elif [ -c "$ETC_UPPER/$relative" ]; then
         echo deleted
-    elif [ ! -e "$LOWER/$relative" ] && [ ! -L "$LOWER/$relative" ]; then
+    elif [ ! -e "$ETC_LOWER/$relative" ] && [ ! -L "$ETC_LOWER/$relative" ]; then
         echo local
-    elif [ -L "$UPPER/$relative" ] || [ -L "$LOWER/$relative" ]; then
-        if [ "$(readlink "$UPPER/$relative" || true)" = "$(readlink "$LOWER/$relative" || true)" ]; then
+    elif [ -L "$ETC_UPPER/$relative" ] || [ -L "$ETC_LOWER/$relative" ]; then
+        if [ "$(readlink "$ETC_UPPER/$relative" || true)" = "$(readlink "$ETC_LOWER/$relative" || true)" ]; then
             echo same
         else
             echo changed
         fi
-    elif [ ! -r "$UPPER/$relative" ] || [ ! -r "$LOWER/$relative" ]; then
+    elif [ ! -r "$ETC_UPPER/$relative" ] || [ ! -r "$ETC_LOWER/$relative" ]; then
         echo denied
-    elif cmp --silent "$UPPER/$relative" "$LOWER/$relative"; then
+    elif cmp --silent "$ETC_UPPER/$relative" "$ETC_LOWER/$relative"; then
         echo same
     else
         echo changed
@@ -47,9 +51,9 @@ state_of() {
 
 main() {
     local relative entries state is_complete=true
-    [ -d "$UPPER" ] || { echo "mybox: $UPPER is missing: /etc is not the overlay" >&2; exit 1; }
-    [ -d "$LOWER" ] || { echo "mybox: $LOWER is missing: cannot compare with the image" >&2; exit 1; }
-    entries=$(cd "$UPPER" && find . -mindepth 1 \
+    [ -d "$ETC_UPPER" ] || die "$ETC_UPPER is missing: /etc is not the overlay"
+    [ -d "$ETC_LOWER" ] || die "$ETC_LOWER is missing: cannot compare with the image"
+    entries=$(cd "$ETC_UPPER" && find . -mindepth 1 \
         \( -type d ! \( -readable -executable \) -printf '%P/\n' -prune \) -o \
         \( \( -type f -o -type l -o -type c \) -printf '%P\n' \) | sort)
     [ -n "$entries" ] || return 0

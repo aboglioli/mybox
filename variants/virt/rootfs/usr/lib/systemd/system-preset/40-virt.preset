@@ -1,0 +1,5 @@
+# libvirt's modular daemons, each started by its socket at the first use.
+enable virtqemud.socket
+enable virtnetworkd.socket
+enable virtstoraged.socket
+enable virtnodedevd.socket

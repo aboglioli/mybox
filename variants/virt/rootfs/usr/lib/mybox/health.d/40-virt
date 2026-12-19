@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Health check: libvirt answers, and the box was given the device that makes
+# guests fast.
+#
+# Usage: 40-virt
+set -euo pipefail
+
+main() {
+    systemctl is-active --quiet virtqemud.socket || { echo "virtqemud.socket is not listening: systemctl status virtqemud.socket"; exit 1; }
+    [ -c /dev/kvm ] || { echo "/dev/kvm is missing: install the box with the 40-virt drop-in"; exit 1; }
+}
+
+main "$@"

@@ -41,7 +41,7 @@ default:
 check: lint test
 
 lint:
-    podman run --rm --security-opt label=disable --volume "$PWD:/repo:ro" --workdir /repo {{shellcheck_image}} -S style host/* system/usr/libexec/mybox/* system/usr/lib/mybox/health.d/* system/usr/local/bin/* system/etc/profile.d/*.sh build/trim-root build/check-libraries build/check-root tests/*.sh tests/image/*.sh tests/image/inside/*.sh
+    podman run --rm --security-opt label=disable --volume "$PWD:/repo:ro" --workdir /repo {{shellcheck_image}} -S style host/* system/usr/libexec/mybox/* system/usr/lib/mybox/health.d/* system/usr/local/bin/* system/etc/profile.d/*.sh build/trim-root build/check-libraries build/check-root build/check-packages build/install-variant variants/*/rootfs/usr/lib/mybox/health.d/* tests/*.sh tests/image/*.sh tests/image/inside/*.sh
 
 test:
     #!/usr/bin/env bash
@@ -65,8 +65,8 @@ build:
 
 # Build variants/<variant> on top of the base, as localhost/mybox-<variant>:local.
 build-variant variant:
-    podman build --build-arg BASE="{{mybox_image}}" \
-      -t "localhost/mybox-$1:local" "{{mybox_dir}}/variants/$1"
+    podman build --build-arg BASE="{{mybox_image}}" --build-arg VARIANT="$1" \
+      --file "{{mybox_dir}}/variants/Containerfile" -t "localhost/mybox-$1:local" "{{mybox_dir}}"
 
 # Install the template and one box with its drop-ins: none for the default set, `+name` to add to it.
 install name=mybox_name *dropins:

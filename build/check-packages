@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Fails when a package of the list is not installed. Runs in the build after
+# the trim, which removes packages and then everything nothing depends on any
+# more: a package the image wants must not go with them unnoticed.
+#
+# Usage: check-packages <package-list>
+set -euo pipefail
+shopt -s inherit_errexit
+
+main() {
+    [ $# -eq 1 ] || { echo "usage: check-packages <package-list>" >&2; exit 2; }
+    local package missing=0
+    local -a packages
+    mapfile -t packages < <(sed -E 's/#.*//; s/[[:space:]]+//g; /^$/d' "$1")
+    for package in "${packages[@]}"; do
+        pacman -Qq "$package" > /dev/null 2>&1 && continue
+        echo "check-packages: $package is listed in $(basename "$1") and not installed" >&2
+        missing=$((missing + 1))
+    done
+    [ "$missing" -eq 0 ] || exit 1
+    echo "check-packages: ok (${#packages[@]} packages)"
+}
+
+main "$@"

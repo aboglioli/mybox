@@ -51,7 +51,15 @@ agree "where the state of the box is mounted" "$state" \
     Containerfile 'RUN mkdir -p (/[^ /]*) && \\' \
     "$SCRIPTS/etc-list" 'readonly UPPER=\$\{MYBOX_STATE:-(.*)\}/etc/diff' \
     "$SCRIPTS/etc-reset" 'readonly UPPER=\$\{MYBOX_STATE:-(.*)\}/etc/diff' \
-    "$SCRIPTS/etc-prune" 'readonly UPPER=\$\{MYBOX_STATE:-(.*)\}/etc/diff'
+    "$SCRIPTS/etc-prune" 'readonly UPPER=\$\{MYBOX_STATE:-(.*)\}/etc/diff' \
+    "$SCRIPTS/apply-etc-reset" 'readonly UPPER=\$\{MYBOX_STATE:-(.*)\}/etc/diff'
+
+queue=$(value_of "$SCRIPTS/etc-reset" 'readonly QUEUE=\$\{MYBOX_STATE:-.*\}(/.*)')
+agree "where the resets of /etc wait for a restart" "$queue" \
+    "$SCRIPTS/apply-etc-reset" 'readonly QUEUE=\$\{MYBOX_STATE:-.*\}(/.*)'
+
+apply=$(value_of "$SCRIPTS/preinit" 'readonly APPLY_ETC_RESET=(.*)')
+[ -x "system$apply" ] || fail "the pre-init applies resets with $apply, which the image does not ship"
 
 agree "the first program of the box" /usr/libexec/mybox/preinit "$QUADLET" 'Exec=(.*)'
 [ -x "$SCRIPTS/preinit" ] || fail "the pre-init is not executable"

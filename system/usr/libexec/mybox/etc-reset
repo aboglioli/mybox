@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
-# Stops overriding paths of /etc, so they follow the image again. Takes
-# effect at the next restart of the box: the kernel does not promise a
-# coherent view of an overlay whose upper layer was edited under it, and only
-# the pre-init mounts it again.
+# Queues paths of /etc to follow the image again. Nothing changes until the
+# box restarts: the kernel does not promise a coherent view of an overlay
+# whose upper layer was edited under it, so the pre-init removes the queued
+# paths with apply-etc-reset before it mounts /etc.
 #
-# Usage: etc-reset <path-below-/etc>...
+# Usage: etc-reset <path-below-/etc>...   queue paths
+#        etc-reset --list                  print what is queued
+#        etc-reset --cancel                drop the queue
 # Environment: MYBOX_STATE (default /.mybox)
 set -euo pipefail
 shopt -s inherit_errexit
 
 readonly UPPER=${MYBOX_STATE:-/.mybox}/etc/diff
+readonly QUEUE=${MYBOX_STATE:-/.mybox}/etc/reset.queue
 
 die() {
     echo "mybox: $*" >&2
     exit 1
+}
+
+require_root() {
+    [ -w "$(dirname "$QUEUE")" ] || die "run as root: sudo mybox $*"
 }
 
 # Prints the path relative to /etc, or ends the script: nothing outside the
@@ -25,6 +32,7 @@ read_relative_path() {
     case "/$relative/" in
         *//* | */../* | */./*) die "refusing '$1': give a path below /etc, without . or .." ;;
     esac
+    [[ $relative != *$'\n'* ]] || die "refusing a path with a line break"
     echo "$relative"
 }
 
@@ -32,33 +40,57 @@ read_relative_path() {
 require_path_inside_upper() {
     local relative=$1 parent
     parent=$(dirname "$relative")
-    while [ "$parent" != . ]; do
+    while [ "$parent" != . ] && [ "$parent" != / ]; do
         [ ! -L "$UPPER/$parent" ] || die "refusing '$relative': /etc/$parent is a symbolic link"
         parent=$(dirname "$parent")
     done
 }
 
-reset_path() {
+is_queued() {
+    [ -f "$QUEUE" ] && grep --quiet --line-regexp --fixed-strings -- "$1" "$QUEUE"
+}
+
+queue_path() {
     local relative
     relative=$(read_relative_path "$1")
     require_path_inside_upper "$relative"
     if [ ! -e "$UPPER/$relative" ] && [ ! -L "$UPPER/$relative" ]; then
         echo "/etc/$relative is not changed in this box: it already comes from the image."
-        return
+    elif is_queued "$relative"; then
+        echo "/etc/$relative is already queued."
+    else
+        echo "$relative" >> "$QUEUE"
+        echo "/etc/$relative will follow the image again."
     fi
-    rm -rf "${UPPER:?}/$relative"
-    echo "/etc/$relative will follow the image again."
+}
+
+queue_paths() {
+    local path
+    [ -d "$UPPER" ] || die "$UPPER is missing: /etc is not the overlay"
+    require_root "reset ..."
+    for path in "$@"; do
+        queue_path "$path"
+    done
+    echo "Restart the box to apply; nothing changes until then."
+}
+
+print_queue() {
+    [ ! -f "$QUEUE" ] || cat "$QUEUE"
+}
+
+cancel_queue() {
+    require_root "reset-cancel"
+    rm -f "$QUEUE"
+    echo "Nothing is queued any more."
 }
 
 main() {
-    local path
-    [ $# -gt 0 ] || die "usage: mybox reset <path-below-/etc>..."
-    [ -d "$UPPER" ] || die "$UPPER is missing: /etc is not the overlay"
-    [ -w "$UPPER" ] || die "run as root: sudo mybox reset ..."
-    for path in "$@"; do
-        reset_path "$path"
-    done
-    echo "Restart the box to apply; until then /etc may still show the old content."
+    case ${1:-} in
+        '') die "usage: mybox reset <path-below-/etc>..." ;;
+        --list) print_queue ;;
+        --cancel) cancel_queue ;;
+        *) queue_paths "$@" ;;
+    esac
 }
 
 main "$@"

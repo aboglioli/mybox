@@ -216,11 +216,17 @@ check_restart_keeps_state() {
 }
 
 check_reset_follows_the_image() {
-    guest "mybox reset accepts paths as root" 'mybox reset /etc/locale.conf /etc/inputrc'
+    guest "mybox reset queues paths as root" 'mybox reset /etc/locale.conf /etc/inputrc && [ "$(mybox reset-queue)" = "locale.conf
+inputrc" ]'
+    guest "until the restart /etc is as it was" '[ "$(cat /etc/locale.conf)" = LANG=C.UTF-8 ] && [ ! -e /etc/inputrc ]'
+    guest "a cancelled queue resets nothing" 'mybox reset-cancel && [ -z "$(mybox reset-queue)" ] && mybox reset /etc/locale.conf /etc/inputrc'
+    guest "the box has a recipe of its own" 'mkdir -p /etc/mybox/just && printf "hello:\n    @echo from the box\n" > /etc/mybox/just/50-hello.just'
+    as_user "mybox runs the recipes of /etc/mybox/just" '[ "$(mybox hello)" = "from the box" ] && mybox | grep -q version'
     stop_box
     start_box systemd.mask=mybox-homebrew.service
     wait_for_boot
     guest "after a restart the reset paths are the image's again" 'cmp --silent /etc/locale.conf /run/mybox/lower/etc/locale.conf && [ -e /etc/inputrc ]'
+    guest "the queue is empty again" '[ -z "$(mybox reset-queue)" ] && [ ! -e /.mybox/etc/reset.queue ]'
     guest "what was not reset stays" '[ "$(cat /etc/check-boot.conf)" = box ]'
 }
 

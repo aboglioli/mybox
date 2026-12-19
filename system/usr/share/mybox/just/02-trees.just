@@ -22,13 +22,25 @@ list:
 diff *path:
     @/usr/libexec/mybox/etc-diff "$@"
 
-# Stop overriding paths of /etc so they follow the image again. Needs a restart.
+# Queue paths of /etc to follow the image again at the next restart.
 [group('system')]
 [no-exit-message]
 reset +paths:
     @/usr/libexec/mybox/etc-reset "$@"
 
-# List overrides that no longer override anything; `prune apply` drops them.
+# Show the paths that the next restart resets.
+[group('system')]
+[no-exit-message]
+reset-queue:
+    @/usr/libexec/mybox/etc-reset --list
+
+# Drop the queue: the next restart resets nothing.
+[group('system')]
+[no-exit-message]
+reset-cancel:
+    @/usr/libexec/mybox/etc-reset --cancel
+
+# List overrides that no longer override anything; `prune apply` queues them like `reset`.
 [group('system')]
 [no-exit-message]
 prune *apply:

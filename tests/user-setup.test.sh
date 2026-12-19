@@ -5,6 +5,7 @@
 # The single-quoted texts below are stubs and account lines, written out on purpose.
 # shellcheck disable=SC2016
 set -euo pipefail
+shopt -s inherit_errexit
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 readonly SETUP=$PWD/system/usr/libexec/mybox/user-setup

@@ -3,6 +3,7 @@
 # directory and stubs of systemctl and podman: which links they create, keep
 # and remove, and that a real file of the user is never touched.
 set -euo pipefail
+shopt -s inherit_errexit
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 readonly REPOSITORY=$PWD

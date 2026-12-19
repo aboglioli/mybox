@@ -6,6 +6,7 @@
 #
 # Usage: packages.sh
 set -euo pipefail
+shopt -s inherit_errexit
 
 fail() {
     echo "packages: FAIL $*" >&2

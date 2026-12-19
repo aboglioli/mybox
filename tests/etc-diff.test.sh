@@ -2,6 +2,7 @@
 # Tests that etc-diff treats a difference as an answer, not as a failure, and
 # fails only when the comparison cannot be made.
 set -euo pipefail
+shopt -s inherit_errexit
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 readonly DIFF=$PWD/system/usr/libexec/mybox/etc-diff

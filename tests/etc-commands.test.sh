@@ -3,6 +3,7 @@
 # symbolic links and deletions included, that reset and prune only queue, and
 # that what applies the queue never leaves the layer.
 set -euo pipefail
+shopt -s inherit_errexit
 
 # A deletion is a character device 0:0, which only root may create. A user
 # namespace is enough.

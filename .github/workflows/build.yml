@@ -72,6 +72,10 @@ jobs:
         # Its contents, installing packages on top of it, and the quadlet.
         run: tests/image/check-image.sh "$IMAGE:latest"
 
+      - name: Describe the image
+        # Size and packages in the summary of the run, to compare two builds.
+        run: tests/image/describe-image.sh "$IMAGE:latest" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Build the virt variant
         # Variants are how packages are added, so the one build file of
         # all of them has to keep working: install, copy, enable.

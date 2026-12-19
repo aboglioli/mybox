@@ -3,6 +3,7 @@
 # directory, keeps pulse/ a private directory of its own, and repairs one that
 # was a symbolic link.
 set -euo pipefail
+shopt -s inherit_errexit
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 readonly LINK=$PWD/system/usr/libexec/mybox/link-gui-sockets

@@ -33,6 +33,7 @@ mybox_username := env_var_or_default("MYBOX_USERNAME", "")
 
 # Linted with one version everywhere, so that every machine and CI report the same findings.
 shellcheck_image := "docker.io/koalaman/shellcheck:v0.12.0"
+actionlint_image := "docker.io/rhysd/actionlint:1.7.12"
 
 default:
     @just --list --unsorted
@@ -40,8 +41,9 @@ default:
 # Lint the scripts and run the tests; needs no build.
 check: lint test
 
+# shellcheck over every shell script and actionlint over the workflows.
 lint:
-    podman run --rm --security-opt label=disable --volume "$PWD:/repo:ro" --workdir /repo {{shellcheck_image}} -S style host/* system/usr/libexec/mybox/* system/usr/lib/mybox/health.d/* system/usr/local/bin/* system/etc/profile.d/*.sh build/trim-root build/check-libraries build/check-root build/check-packages build/install-variant variants/*/rootfs/usr/lib/mybox/health.d/* tests/*.sh tests/image/*.sh tests/image/inside/*.sh
+    tests/lint.sh "{{shellcheck_image}}" "{{actionlint_image}}"
 
 test:
     #!/usr/bin/env bash
@@ -67,6 +69,10 @@ build:
 build-variant variant:
     podman build --build-arg BASE="{{mybox_image}}" --build-arg VARIANT="$1" \
       --file "{{mybox_dir}}/variants/Containerfile" -t "localhost/mybox-$1:local" "{{mybox_dir}}"
+
+# Print what an image contains: its size and every package with its version.
+describe-image image=mybox_image:
+    @tests/image/describe-image.sh "$1"
 
 # Install the template and one box with its drop-ins: none for the default set, `+name` to add to it.
 install name=mybox_name *dropins:

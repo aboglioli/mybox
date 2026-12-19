@@ -84,6 +84,7 @@ read_run_command() {
         case $word in
             --replace | --rm | --cgroups=split | --sdnotify=conmon) continue ;;
             ghcr.io/aboglioli/mybox:latest) word=$IMAGE ;;
+            *) ;;
         esac
         word=${word//\/srv\/users\/%U\/%i/$STATE}
         word=${word//%i/$BOX}
@@ -113,6 +114,7 @@ wait_for_boot() {
         case $state in
             running) return ;;
             degraded) fail_with_journal "units failed: $(podman exec "$BOX" systemctl --failed --no-legend --plain)" ;;
+            *) ;;
         esac
         sleep 2
     done
@@ -192,6 +194,7 @@ check_etc_commands() {
 
 # The checks of the box itself are `mybox health`, the ones a user runs.
 check_health() {
+    as_user "mybox status describes the box" 'report=$(mybox status) && grep -q "^image     mybox " <<< "$report" && grep -q "^box       $(uname -n), running since " <<< "$report" && grep -q "^user      $(id -un) (uid 1000), in " <<< "$report" && grep -q "^etc       [0-9]* paths differ" <<< "$report"' 
     as_user "mybox health finds the box healthy" 'report=$(mybox health) && ! grep -q "^FAIL" <<< "$report" && grep -qx "ok    homebrew" <<< "$report"'
     guest "the box gets a check of its own, which fails" 'mkdir -p /etc/mybox/health.d && printf "#!/bin/sh\necho the service does not answer\nexit 1\n" > /etc/mybox/health.d/50-service && chmod +x /etc/mybox/health.d/50-service'
     as_user "mybox health fails and says which check and why" '! report=$(mybox health 2> /dev/null) && grep -qx "FAIL  service: the service does not answer" <<< "$report"'

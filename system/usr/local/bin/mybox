@@ -11,7 +11,7 @@
 # Environment: MYBOX_JUST_DIRS (colon separated, default /usr/share/mybox/just:/etc/mybox/just),
 #              MYBOX_RUN_JUSTFILE (default a file in XDG_RUNTIME_DIR, or below /tmp)
 set -euo pipefail
-shopt -s nullglob
+shopt -s inherit_errexit nullglob
 
 readonly RECIPE_DIRS=${MYBOX_JUST_DIRS:-/usr/share/mybox/just:/etc/mybox/just}
 readonly JUSTFILE=${MYBOX_RUN_JUSTFILE:-${XDG_RUNTIME_DIR:-/tmp/mybox-$(id -u)}/mybox/justfile}

@@ -3,6 +3,7 @@
 # directory of plain files that the one variants/Containerfile understands,
 # and its units are turned on before the base turns everything else off.
 set -euo pipefail
+shopt -s inherit_errexit
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 readonly BASE_PRESET=system/usr/lib/systemd/system-preset/50-mybox.preset

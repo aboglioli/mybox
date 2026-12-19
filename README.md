@@ -531,6 +531,7 @@ yours exits 0 when all is well and otherwise prints why on one line.
 
 | Recipe | What it does |
 |---|---|
+| `status` | what this box is: image, state, login user, how many paths of `/etc` differ, GPUs, Homebrew |
 | `version` | the mybox release and commit this box runs (also `IMAGE_VERSION` in `/etc/os-release`) |
 | `health` | whether the box is as it should be: its root, its login user, its units, Flathub and Homebrew, one line per check |
 | `list` | what this box changed in `/etc`: files, links and deletions, each `local`, `changed`, `same` or `deleted`; `denied` is what only root may read |

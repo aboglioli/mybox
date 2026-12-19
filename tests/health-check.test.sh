@@ -2,6 +2,7 @@
 # Tests that health-check reports every check, fails when one does, says why,
 # and runs the checks that the image and the box add.
 set -euo pipefail
+shopt -s inherit_errexit
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 readonly HEALTH=$PWD/system/usr/libexec/mybox/health-check

@@ -1,0 +1,17 @@
+# Read by `just lint`, which also sets the severity: every finding fails.
+# A sourced file is found beside the script that sources it.
+external-sources=true
+source-path=SCRIPTDIR
+
+# Optional checks that hold here without exception. Left out on purpose:
+# require-variable-braces and require-double-brackets, which are a style this
+# repository does not follow, and check-set-e-suppressed and
+# check-extra-masked-returns, which flag every `if is_something` and every
+# pipeline; AGENTS.md states the rule they stand for.
+enable=add-default-case
+enable=avoid-negated-conditions
+enable=avoid-nullary-conditions
+enable=check-unassigned-uppercase
+enable=deprecate-which
+enable=quote-safe-variables
+enable=useless-use-of-cat

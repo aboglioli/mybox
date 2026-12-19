@@ -187,10 +187,19 @@ check_etc_commands() {
     guest "mybox diff compares everything for root" 'differences=$(mybox diff 2>&1) && ! grep -q "Not compared" <<< "$differences"'
 }
 
+# The checks of the box itself are `mybox health`, the ones a user runs.
+check_health() {
+    as_user "mybox health finds the box healthy" 'report=$(mybox health) && ! grep -q "^FAIL" <<< "$report" && grep -qx "ok    homebrew" <<< "$report"'
+    guest "the box gets a check of its own, which fails" 'mkdir -p /etc/mybox/health.d && printf "#!/bin/sh\necho the service does not answer\nexit 1\n" > /etc/mybox/health.d/50-service && chmod +x /etc/mybox/health.d/50-service'
+    as_user "mybox health fails and says which check and why" '! report=$(mybox health 2> /dev/null) && grep -qx "FAIL  service: the service does not answer" <<< "$report"'
+    guest "the check of the box is removed" 'rm /etc/mybox/health.d/50-service'
+}
+
 check_first_boot() {
     start_box systemd.mask=mybox-homebrew.service
     wait_for_boot
     pass "the box booted with no failed unit"
+    check_health
     check_login_user
     check_root_model
     check_etc_commands

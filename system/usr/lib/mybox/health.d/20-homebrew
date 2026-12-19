@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Health check: Homebrew and the Brewfile are installed. A box whose owner
+# masked the unit has chosen to go without, and is healthy.
+#
+# Usage: 20-homebrew
+set -euo pipefail
+
+readonly UNIT=mybox-homebrew.service
+readonly MARKER=/var/lib/mybox/.marks/homebrew-bundle.done
+
+main() {
+    local load_state
+    [ ! -e "$MARKER" ] || exit 0
+    load_state=$(systemctl show --property LoadState --value "$UNIT")
+    [ "$load_state" != masked ] || exit 0
+    if systemctl is-active --quiet "$UNIT"; then
+        echo "still installing: journalctl -fu $UNIT"
+    else
+        echo "the Brewfile is not installed: journalctl -u $UNIT"
+    fi
+    exit 1
+}
+
+main "$@"

@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Says whether the box is as it should be, one line per check, and fails
+# when a check does. It only reports: it changes nothing and needs no root.
+#
+# The checks of the root are here: /etc is the overlay over the image's, /usr
+# is read-only, /var and /opt are the state's, the login user exists and
+# every unit started. What a part of the image must do beyond that is a check
+# of its own: an executable in a health directory that exits 0 when all is
+# well, and otherwise says why on one line. An image built FROM this one adds
+# its checks to the first directory and a box to the second.
+#
+# Usage: health-check
+# Environment: MYBOX_HEALTH_DIRS (colon separated, default /usr/lib/mybox/health.d:/etc/mybox/health.d),
+#              MYBOX_LOWER (default /run/mybox/lower)
+set -uo pipefail
+shopt -s nullglob
+
+readonly HEALTH_DIRS=${MYBOX_HEALTH_DIRS:-/usr/lib/mybox/health.d:/etc/mybox/health.d}
+readonly LOWER=${MYBOX_LOWER:-/run/mybox/lower}/etc
+readonly STATE_TREES=(/var /opt)
+readonly LOGIN_UID=1000
+readonly CHECK_TIMEOUT_SECONDS=60
+
+failures=0
+
+# check <what must hold> <command>...: runs the command and reports. What the
+# command prints is the reason of a failure.
+check() {
+    local what=$1 reason
+    shift
+    if reason=$("$@" 2>&1); then
+        echo "ok    $what"
+    else
+        echo "FAIL  $what${reason:+: $reason}"
+        failures=$((failures + 1))
+    fi
+}
+
+etc_is_the_overlay() {
+    [ "$(findmnt --noheadings --output FSTYPE /etc)" = overlay ] || { echo "/etc is not an overlay, so what is written to it ends with the container"; return 1; }
+    [ -d "$LOWER" ] || { echo "$LOWER is missing, so list, diff and prune have nothing to compare with"; return 1; }
+}
+
+usr_is_read_only() {
+    local options
+    options=$(findmnt --noheadings --output OPTIONS --target /usr)
+    [[ ,$options, == *,ro,* ]] || { echo "/usr is mounted $options"; return 1; }
+}
+
+state_trees_are_mounted() {
+    local tree
+    for tree in "${STATE_TREES[@]}"; do
+        mountpoint --quiet "$tree" || { echo "$tree is not mounted from the state, so what is written to it ends with the container"; return 1; }
+    done
+}
+
+login_user_exists() {
+    getent passwd "$LOGIN_UID" > /dev/null || { echo "no account has uid $LOGIN_UID: journalctl -u mybox-user-setup"; return 1; }
+}
+
+every_unit_started() {
+    local state failed
+    state=$(systemctl is-system-running)
+    [ "$state" != running ] || return 0
+    failed=$(systemctl --failed --no-legend --plain | cut -d ' ' -f 1 | tr '\n' ' ')
+    echo "the system is $state: ${failed% }"
+    return 1
+}
+
+# Runs every executable of the health directories, named by its file without
+# the number that orders it.
+run_added_checks() {
+    local directory file name
+    local -a directories
+    IFS=: read -ra directories <<< "$HEALTH_DIRS"
+    for directory in "${directories[@]}"; do
+        for file in "$directory"/*; do
+            [ -x "$file" ] || continue
+            name=$(basename "$file")
+            check "${name#[0-9][0-9]-}" timeout "$CHECK_TIMEOUT_SECONDS" "$file"
+        done
+    done
+}
+
+main() {
+    check "/etc is the overlay over the image's" etc_is_the_overlay
+    check "/usr is read-only" usr_is_read_only
+    check "/var and /opt are the state's" state_trees_are_mounted
+    check "the login user exists" login_user_exists
+    check "every unit started" every_unit_started
+    run_added_checks
+
+    if [ "$failures" -gt 0 ]; then
+        echo "mybox: $failures of the checks failed" >&2
+        return 1
+    fi
+}
+
+main "$@"

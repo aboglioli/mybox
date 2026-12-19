@@ -41,7 +41,7 @@ default:
 check: lint test
 
 lint:
-    podman run --rm --security-opt label=disable --volume "$PWD:/repo:ro" --workdir /repo {{shellcheck_image}} -S style host/* system/usr/libexec/mybox/* system/usr/local/bin/* system/etc/profile.d/*.sh build/trim-root build/check-libraries build/check-root tests/*.sh tests/image/*.sh tests/image/inside/*.sh
+    podman run --rm --security-opt label=disable --volume "$PWD:/repo:ro" --workdir /repo {{shellcheck_image}} -S style host/* system/usr/libexec/mybox/* system/usr/lib/mybox/health.d/* system/usr/local/bin/* system/etc/profile.d/*.sh build/trim-root build/check-libraries build/check-root tests/*.sh tests/image/*.sh tests/image/inside/*.sh
 
 test:
     #!/usr/bin/env bash

@@ -273,7 +273,7 @@ existing box that edited it will see.
   rely on under `pipefail` (`getent` exits 2 on an unused uid). Comments say
   why, in general terms. Do not reformat a script you are not changing.
 - myosc is the sibling project and ships near copies of `homebrew-setup`, the
-  Brewfile, `prime-run` and `etc-list`/`etc-reset`. When a fix in one applies to
+  Brewfile, `prime-run` and `etc-list`/`etc-diff`/`etc-reset`. When a fix in one applies to
   the other, port it and say so in the commit. Nothing is shared by a
   submodule or a copied library.
 - A drop-in for a daemon holds only what the box changes, each line with its
@@ -282,6 +282,60 @@ existing box that edited it will see.
   stops offering OpenSSH's default key exchange.
 - NVIDIA only through CDI (no `NVIDIA_*` env, nothing installed inside); Intel,
   AMD and nouveau userland ships in the image.
+
+## Sharing between files
+
+- Share a **rule**, not a line. Two scripts share something only when the
+  box breaks if they disagree on it. Two similar loops with different jobs
+  stay separate, and no file is named `common`, `utils` or `helpers`.
+- The scripts of the image do not source each other and share no library:
+  each states the paths it uses, with a default and an environment variable
+  for its test, and `tests/agreement.test.sh` compares the statements. One
+  script calls another only as a command (`etc-prune` runs `etc-list` and
+  `etc-reset`).
+- A producer and the check of its product stay independent. `check-boot`
+  derives the start command from the quadlet instead of repeating it, and a
+  test computes what it expects with other tools than the script under test.
+  Shared code would let one mistake approve itself.
+- Prefer what the platform provides over code: a preset line, a tmpfiles.d
+  line, a unit condition.
+
+| Rule | Stated by | Must agree with |
+|---|---|---|
+| Image name | `mybox@.container` | `justfile`, `check-boot.sh` |
+| Where the state is mounted (`/.mybox`) | `mybox@.container` | `preinit`, the `Containerfile`, `etc-list`, `etc-reset`, `apply-etc-reset`, `etc-prune` |
+| Where the image's `/etc` is published | `preinit` | `etc-list`, `etc-diff`, `etc-prune`, `health-check` |
+| The queue of resets | `etc-reset` | `apply-etc-reset`; `preinit` names the script |
+| Uid and gid of the login user | `mybox@.container` (`keep-id`) | `user-setup`, `homebrew-setup`, `health-check` |
+| sshd's port | `sshd_config.d/50-mybox.conf` | `container/85-ports.conf` |
+| First-boot markers | `homebrew-setup`, `flatpak-setup` | their units, their health checks |
+| Where brew is | `homebrew-setup` | its unit, `profile.d/homebrew.sh`, fish's `60-homebrew.fish` |
+| Units that are on | `50-mybox.preset`, a variant's `NN-<name>.preset` | nothing else: no `systemctl enable` for system units |
+| What a healthy box is | `health-check` and `health.d` | `check-boot.sh` runs it |
+
+## Keeping the repository current
+
+- **Arch.** The base tag and `ARCH_SNAPSHOT` in the `Containerfile` have one
+  date; bump both. Then build and read the output: `trim-root` fails on a
+  name in `remove-packages.txt` that is no longer installed, `check-libraries`
+  on a library the trim took from a program that stays, `check-packages` on a
+  wanted package that went as an orphan. Compare the size and `pacman -Qq`
+  with the previous image, run the three checks, rebuild the variants.
+- **Pins.** `just` and the checkout action in the workflow, shellcheck in the
+  `justfile`, actionlint in this file. Use the latest stable version, pin
+  actions by commit SHA, never `:latest` (the quadlet's is the documented
+  exception).
+- **Upstream defaults.** A drop-in that restates or replaces a default goes
+  stale without anyone touching it. After an Arch bump, compare the effective
+  configuration with the default (`sshd -T` with and without the drop-in) and
+  delete lines that no longer differ.
+- **myosc.** The near copies listed under Conventions: after a fix here, look
+  at the other side.
+- **Documentation.** What a user of a box relies on goes in `README.md`;
+  rationale, invariants and gotchas go here. When a file moves, fix every
+  mention of it, comments in units and scripts included.
+- **Lessons.** When a bug teaches something, add the rule to the section it
+  belongs to, in general terms, and remove entries that stopped being true.
 
 ## Recent history (to 2026-12)
 
@@ -300,8 +354,19 @@ existing box that edited it will see.
   packages in `build/packages.txt`, libvirt's files in `variants/virt`, masks as
   files.
 - Image trimmed and flattened, from 1.96 GB to 1.33 GB; pushed with zstd.
+- `mybox reset` and `prune apply` queue; `preinit` applies the queue before it
+  mounts `/etc`. `list`, `diff` and `prune` answer without root.
+- A box adds recipes, groups and health checks under `/etc/mybox/`.
+- `mybox health`; variants as directories of plain files with one build file.
+- sshd follows OpenSSH's algorithms.
 
 ## Open items
 
 - Decide how Arch's base tag and snapshot date get bumped: by hand, or a
   scheduled workflow that raises both, builds, smoke-tests and opens a PR.
+- A base without the desktop and GPU userland, for a box that is only reached
+  over ssh. It cannot be a variant, which only adds; it means splitting the
+  base into a core image and a desktop layer on top, and deciding which of
+  the two `:latest` is.
+- The package check of `check-image` fails now and then at the download and
+  passes when run again. The cause is not known; its output is printed now.

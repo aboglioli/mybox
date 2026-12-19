@@ -6,9 +6,10 @@ At every boot mybox-user-setup.service adds the user to each listed group
 that exists. A group whose package is not installed is skipped.
 
 An image built FROM mybox ships its own file here, so the script needs no
-change. Files 00-49 come with an image, 50-99 are local additions.
+change. A box adds its own in /etc/mybox/user-groups.d, which is the box's to
+write:
 
-    # /usr/share/mybox/user-groups.d/50-docker.conf
+    # /etc/mybox/user-groups.d/docker.conf
     docker
 
 Membership is only added. Removing a file does not remove the user from the

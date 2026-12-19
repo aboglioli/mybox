@@ -46,9 +46,14 @@ Ask the box what it changed, and reset it without touching your data:
 mybox list              # what this box changed in /etc
 mybox diff              # every name in /etc that differs from the image's
 mybox diff <path>       # one file, as a diff against the image's
-sudo mybox reset <path> # follow the image again for a path (restart to apply)
+sudo mybox reset <path> # follow the image again for a path, from the next restart
+mybox reset-queue       # what the next restart resets; `sudo mybox reset-cancel` drops it
 mybox prune             # overrides that no longer override anything
 ```
+
+`reset` and `prune apply` change nothing while the box runs. They queue the
+paths, and the box removes its overrides at the next start, before it mounts
+`/etc`.
 
 A box started on an image older than this change shares its machine id with
 every other such box. `sudo mybox reset /etc/machine-id` and a restart give it
@@ -513,17 +518,20 @@ quadlet reads its owner's. `just build` builds into it.
 
 ## In-container CLI
 
-`mybox` (baked at `/usr/local/bin/mybox`) scans
-`/usr/share/mybox/just/*.just` and execs `just` against a transient
-justfile. Put your own recipes in `*.just` files numbered 50-99.
+`mybox` (baked at `/usr/local/bin/mybox`) runs the recipes of
+`/usr/share/mybox/just/*.just`, which come with the image, and of
+`/etc/mybox/just/*.just`, which are yours: put a `*.just` file there and its
+recipes are `mybox` commands. A recipe name can be used once.
 
 | Recipe | What it does |
 |---|---|
 | `version` | the mybox release and commit this box runs (also `IMAGE_VERSION` in `/etc/os-release`) |
 | `list` | what this box changed in `/etc`: files, links and deletions, each `local`, `changed`, `same` or `deleted`; `denied` is what only root may read |
 | `diff [path]` | every name in `/etc` that differs from the image's, or one file as a diff |
-| `reset <path>...` | stop overriding paths of `/etc` so they follow the image again (as root; restart to apply) |
-| `prune [apply]` | find overrides that no longer override anything; `apply` drops them (as root) |
+| `reset <path>...` | queue paths of `/etc` to follow the image again at the next restart (as root) |
+| `reset-queue` | the paths the next restart resets |
+| `reset-cancel` | drop the queue (as root) |
+| `prune [apply]` | find overrides that no longer override anything; `apply` queues them like `reset` (as root) |
 
 ## License
 

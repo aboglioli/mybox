@@ -19,8 +19,9 @@
 # overlay: the kernel refuses a directory of an overlay as an upper layer.
 #
 # Anything that would let writes go where the container's end discards them
-# is fatal. The one failure tolerated is publishing the image's /etc, which
-# costs `mybox list`, `diff` and `prune` and nothing else.
+# is fatal. Two failures are tolerated: publishing the image's /etc, which
+# costs `mybox list`, `diff` and `prune` and nothing else, and applying a
+# queued reset, which costs that reset.
 #
 # No `set -e`: every failure is handled where it happens, as fatal or as a
 # warning, and nothing may end PID 1 on a status nobody looked at.
@@ -38,6 +39,7 @@ readonly MANAGED_TREES=("${OVERLAID_TREES[@]}" "${BOUND_TREES[@]}")
 # podman mounts a tmpfs here. It is deliberately not kept: with /var owning
 # the directory, the journal survives a restart of the box.
 readonly NEVER_PARKED=/var/log/journal
+readonly APPLY_ETC_RESET=/usr/libexec/mybox/apply-etc-reset
 # /sbin/init is a link on most distributions and guaranteed on none.
 readonly INIT_CANDIDATES=(/usr/lib/systemd/systemd /lib/systemd/systemd /sbin/init /usr/sbin/init)
 
@@ -123,6 +125,12 @@ publish_lower() {
     mount -o remount,bind,ro "$published" || warn "$published stays writable"
 }
 
+# The upper layer of /etc may only be edited while the overlay is not
+# mounted, which is now.
+apply_queued_resets() {
+    "$APPLY_ETC_RESET" || warn "the queued resets of /etc were not applied"
+}
+
 require_unmounted() {
     if mountpoint -q "/$1"; then
         die "/$1 is already a mount point: something mounted it before the pre-init"
@@ -177,6 +185,7 @@ main() {
     own_by_root /home /srv
 
     park_runtime_mounts
+    apply_queued_resets
     for tree in "${OVERLAID_TREES[@]}"; do overlay_tree "$tree"; done
     for tree in "${BOUND_TREES[@]}"; do bind_tree "$tree"; done
     restore_runtime_mounts

@@ -276,6 +276,10 @@ existing box that edited it will see.
   Brewfile, `prime-run` and `etc-list`/`etc-reset`. When a fix in one applies to
   the other, port it and say so in the commit. Nothing is shared by a
   submodule or a copied library.
+- A drop-in for a daemon holds only what the box changes, each line with its
+  reason. Do not restate a default and do not pin a list the upstream
+  maintains (ssh algorithms): `tests/image/inside/contents.sh` fails when sshd
+  stops offering OpenSSH's default key exchange.
 - NVIDIA only through CDI (no `NVIDIA_*` env, nothing installed inside); Intel,
   AMD and nouveau userland ships in the image.
 

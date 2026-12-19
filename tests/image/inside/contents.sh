@@ -82,10 +82,23 @@ check_trim() {
     done
 }
 
+# sshd keeps OpenSSH's algorithms: the post-quantum key exchange is one a
+# list pinned in the past would not name.
+check_sshd() {
+    local settings expected
+    ssh-keygen -A > /dev/null
+    settings=$(sshd -T) || fail "sshd refuses its configuration"
+    for expected in "port 2222" "passwordauthentication no" "authenticationmethods publickey" "permitrootlogin prohibit-password"; do
+        grep -qix "$expected" <<< "$settings" || fail "sshd is not set to '$expected'"
+    done
+    grep -qi '^kexalgorithms mlkem768x25519-sha256,' <<< "$settings" || fail "sshd does not offer OpenSSH's default key exchange"
+}
+
 main() {
     check_boot_chain
     check_build_identity
     check_enabled_units
+    check_sshd
     check_desktop_and_graphics
     check_toolchain
     check_trim

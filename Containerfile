@@ -62,8 +62,10 @@ ENV LANG=en_US.UTF-8 \
     LC_ALL=en_US.UTF-8
 
 # /.mybox is where the quadlet mounts the state of the box. The capabilities
-# are what rootless podman inside the box maps its ids with.
+# are what rootless podman inside the box maps its ids with. The settings
+# schemas are compiled again so that the override shipped above counts.
 RUN mkdir -p /.mybox && \
+    glib-compile-schemas /usr/share/glib-2.0/schemas && \
     setcap cap_setuid+ep /usr/bin/newuidmap && \
     setcap cap_setgid+ep /usr/bin/newgidmap
 

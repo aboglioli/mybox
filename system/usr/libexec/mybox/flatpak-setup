@@ -7,14 +7,19 @@
 #
 # Usage: flatpak-setup
 set -euo pipefail
+shopt -s inherit_errexit
+
+COMMANDS=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+readonly COMMANDS
+# shellcheck source=box-paths.sh
+source "$COMMANDS/box-paths.sh"
 
 readonly FLATHUB=https://flathub.org/repo/flathub.flatpakrepo
-readonly MARKER=/var/lib/mybox/.marks/flatpak-setup.done
 
 main() {
     flatpak remote-add --if-not-exists --system flathub "$FLATHUB"
-    mkdir -p "$(dirname "$MARKER")"
-    touch "$MARKER"
+    mkdir -p "$(dirname "$FLATHUB_MARKER")"
+    touch "$FLATHUB_MARKER"
 }
 
 main "$@"

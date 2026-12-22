@@ -15,7 +15,7 @@ The instance name is the box's hostname, container name and state directory
 Containerfile              base image: install and trim, then a flattened final stage; it only wires
 build/                     what the build reads and runs: packages.txt (what is installed, and why),
                            remove-packages.txt and trim-root, check-libraries, check-packages,
-                           check-root, install-variant
+                           check-dependencies, check-root, install-variant
 mybox@.container           quadlet template (persistence is part of it, always on)
 container/*.conf           opt-in drop-ins, symlinked per box by `just install`
 variants/<name>/           what a variant adds to the base: packages.txt and, in rootfs/, its files
@@ -24,12 +24,14 @@ system/etc, system/usr     image tree (COPY'd); /etc is also the overlay lower
   etc/systemd/system/      links to /dev/null: the units that are masked
   usr/libexec/mybox/       preinit, user-setup, homebrew-setup, flatpak-setup, link-gui-sockets,
                            etc-list, etc-diff, etc-reset, etc-prune (behind the `mybox` recipes),
-                           apply-etc-reset (run by preinit), health-check
+                           apply-etc-reset (run by preinit), health-check, status, version;
+                           the *.sh files are sourced by them (see Sharing between files)
   usr/lib/mybox/health.d/  one executable per check that `mybox health` adds to its own
   usr/share/mybox/         Brewfile, just/ (in-container recipes), user-groups.d/
 tests/                     one `*.test.sh` per behaviour, against temporary directories; `just check`
 tests/image/               checks of a built image: check-image.sh runs the scripts of inside/ in a
-                           container of it, check-boot.sh boots a box
+                           container of it, check-boot.sh boots a box, describe-image.sh lists it
+tests/lint.sh              what `just lint` runs; .shellcheckrc holds shellcheck's settings
 host/                      what the host recipes run: install-box, sync-boxes, box-status
 justfile                   build, check, and install/drive the quadlet on the host; recipes only call
 .github/workflows/build.yml
@@ -57,14 +59,21 @@ Three levels, each a recipe, and CI (`build.yml`) runs the same three on PRs
 and pushes; it only publishes on tags.
 
 ```bash
-just check                  # shellcheck at style level and tests/*.test.sh; no build, no root
+just check                  # lint (scripts and workflows) and tests/*.test.sh; no build, no root
 just build && just check-image   # contents, installing packages on top, the quadlet
 just check-boot             # boots a throwaway box; `just check-boot homebrew` waits for the Brewfile
 ```
 
-- Run `just check` before every commit. shellcheck runs from the image pinned in
-  the `justfile`, so every machine and CI report the same findings; it needs
-  podman. Write `{ [ a ] && [ b ]; } || fail`, not `[ a ] && [ b ] || fail`.
+- Run `just check` before every commit. `just lint` finds every shell script
+  by its first line, so a new one cannot be left out, and runs shellcheck at
+  style level with the optional checks of `.shellcheckrc`, then actionlint
+  over the workflows. Both run from images pinned in the `justfile`, so every
+  machine and CI report the same findings; it needs podman.
+  `tests/script-shape.test.sh` checks what shellcheck does not: the shape
+  described under Conventions.
+- `check-image` also lets the programs read what the image configures for
+  them: `visudo`, `fish --no-execute`, `sshd -T`, `systemd-analyze verify`,
+  `systemd-tmpfiles --dry-run`. Add the parser when you add a kind of file.
 - `just check-boot` is the proof for changes to `preinit`, the boot scripts, the
   units, the presets and the quadlet. It starts the box with the command the
   quadlet generator makes of `mybox@.container`, with a private state
@@ -76,8 +85,6 @@ just check-boot             # boots a throwaway box; `just check-boot homebrew` 
 - When you change what the image contains, compare the old and the new image:
   the list of files with mode and owner, and `pacman -Qq`. A layout change
   should show no difference you did not intend.
-- Workflows are validated with actionlint:
-  `podman run --rm --security-opt label=disable -v "$PWD:/repo:ro" -w /repo docker.io/rhysd/actionlint:1.7.7`.
 
 ## Decisions and exceptions
 
@@ -269,9 +276,19 @@ existing box that edited it will see.
   fail); `readonly` constants and inputs; the steps as functions named by what
   they do (`read_`, `is_`/`has_`, `require_`, `create_`, `write_`); `main` last,
   one line per step in the order things happen; then `main "$@"`. `preinit` is
-  the one script without `-e`, and says why. Never a pipeline whose failure you
-  rely on under `pipefail` (`getent` exits 2 on an unused uid). Comments say
-  why, in general terms. Do not reformat a script you are not changing.
+  one of the few scripts without `-e`; each says why, and
+  `tests/script-shape.test.sh` names them. Comments say why, in general terms.
+- Failures, as in myosc:
+  - A failure stops the step, it is not only printed. `set -e` is off inside
+    a function called from `if`, `!`, `&&` or `||`: where a result decides
+    something, test it.
+  - Assign, then use. `local value=$(command)` returns the status of `local`,
+    so declare first and assign on a line of its own.
+  - "Could not find out" is never "no". A check that cannot run fails, or
+    says that it could not look (`denied`, `Not compared:`).
+  - Write `if`, not `A && B || C`. Messages go to stderr, values to stdout.
+  - Never a pipeline whose failure you rely on under `pipefail` (`getent`
+    exits 2 on an unused uid).
 - myosc is the sibling project and ships near copies of `homebrew-setup`, the
   Brewfile, `prime-run` and `etc-list`/`etc-diff`/`etc-reset`. When a fix in one applies to
   the other, port it and say so in the commit. Nothing is shared by a
@@ -288,11 +305,28 @@ existing box that edited it will see.
 - Share a **rule**, not a line. Two scripts share something only when the
   box breaks if they disagree on it. Two similar loops with different jobs
   stay separate, and no file is named `common`, `utils` or `helpers`.
-- The scripts of the image do not source each other and share no library:
-  each states the paths it uses, with a default and an environment variable
-  for its test, and `tests/agreement.test.sh` compares the statements. One
-  script calls another only as a command (`etc-prune` runs `etc-list` and
-  `etc-reset`).
+- What several scripts must agree on is defined once, in a file they source
+  that ships beside them. The file has one subject, named by its name, and
+  sourcing it only defines constants and functions: no options, no `cd`, no
+  `trap`, no exit. It starts with `# shellcheck shell=bash` and says
+  "Sourced". A script finds it relative to itself, never through `PATH`.
+
+  | File | Subject | Sourced by |
+  |---|---|---|
+  | `libexec/mybox/box-paths.sh` | where the box keeps things: the state, the layers of `/etc`, the reset queue, the first-boot markers | every script that touches one, `preinit` included |
+  | `libexec/mybox/box-settings.sh` | the `MYBOX_*` settings of the container, the uid of the login user | `user-setup`, `homebrew-setup`, `health-check`, `status` |
+  | `libexec/mybox/etc-path.sh` | judging a path below `/etc` so that it cannot leave the layer | `etc-diff`, `etc-reset`, `apply-etc-reset` |
+  | `libexec/mybox/operator.sh` | how a `mybox` command fails and asks for root | `etc-list`, `etc-diff`, `etc-reset`, `etc-prune` |
+  | `host/quadlets.sh` | where boxes are installed and how the template is linked | `install-box`, `sync-boxes`, `box-status` |
+
+  A script of a unit keeps its own `die`, with its own name in the message.
+  The two trees share nothing: `host/` runs on the host, `libexec` in the box.
+- What a script shares with a file that is not a script (the quadlet, a unit,
+  the `Containerfile`) cannot be sourced. Each side states it and
+  `tests/agreement.test.sh` compares them. The same test fails when a path of
+  `box-paths.sh` is written out in another script.
+- One script calls another only as a command (`etc-prune` runs `etc-list` and
+  `etc-reset`, `status` runs `version`).
 - A producer and the check of its product stay independent. `check-boot`
   derives the start command from the quadlet instead of repeating it, and a
   test computes what it expects with other tools than the script under test.
@@ -303,15 +337,14 @@ existing box that edited it will see.
 | Rule | Stated by | Must agree with |
 |---|---|---|
 | Image name | `mybox@.container` | `justfile`, `check-boot.sh` |
-| Where the state is mounted (`/.mybox`) | `mybox@.container` | `preinit`, the `Containerfile`, `etc-list`, `etc-reset`, `apply-etc-reset`, `etc-prune` |
-| Where the image's `/etc` is published | `preinit` | `etc-list`, `etc-diff`, `etc-prune`, `health-check` |
-| The queue of resets | `etc-reset` | `apply-etc-reset`; `preinit` names the script |
-| Uid and gid of the login user | `mybox@.container` (`keep-id`) | `user-setup`, `homebrew-setup`, `health-check` |
+| Where the state is mounted | `box-paths.sh` | `mybox@.container`, the `Containerfile` |
+| Uid and gid of the login user | `box-settings.sh` | `mybox@.container` (`keep-id`) |
 | sshd's port | `sshd_config.d/50-mybox.conf` | `container/85-ports.conf` |
-| First-boot markers | `homebrew-setup`, `flatpak-setup` | their units, their health checks |
+| First-boot markers | `box-paths.sh` | the units of `homebrew-setup` and `flatpak-setup` |
 | Where brew is | `homebrew-setup` | its unit, `profile.d/homebrew.sh`, fish's `60-homebrew.fish` |
 | Units that are on | `50-mybox.preset`, a variant's `NN-<name>.preset` | nothing else: no `systemctl enable` for system units |
 | What a healthy box is | `health-check` and `health.d` | `check-boot.sh` runs it |
+| Which packages may be missing | `build/remove-packages.txt` | `check-dependencies` fails on any other broken dependency |
 
 ## Keeping the repository current
 
@@ -319,10 +352,12 @@ existing box that edited it will see.
   date; bump both. Then build and read the output: `trim-root` fails on a
   name in `remove-packages.txt` that is no longer installed, `check-libraries`
   on a library the trim took from a program that stays, `check-packages` on a
-  wanted package that went as an orphan. Compare the size and `pacman -Qq`
+  wanted package that went as an orphan, `check-dependencies` on a package
+  that went as an orphan while something still needs it. The summary of the
+  CI run lists the size and every package (`just describe-image`). Compare the size and `pacman -Qq`
   with the previous image, run the three checks, rebuild the variants.
-- **Pins.** `just` and the checkout action in the workflow, shellcheck in the
-  `justfile`, actionlint in this file. Use the latest stable version, pin
+- **Pins.** `just` and the checkout action in the workflow, shellcheck and
+  actionlint in the `justfile`. Use the latest stable version, pin
   actions by commit SHA, never `:latest` (the quadlet's is the documented
   exception).
 - **Upstream defaults.** A drop-in that restates or replaces a default goes
@@ -359,6 +394,9 @@ existing box that edited it will see.
 - A box adds recipes, groups and health checks under `/etc/mybox/`.
 - `mybox health`; variants as directories of plain files with one build file.
 - sshd follows OpenSSH's algorithms.
+- Shared definitions in sourced files; `mybox status`; lint finds its scripts,
+  checks their shape and the workflows; the image check parses its own
+  configuration.
 
 ## Open items
 

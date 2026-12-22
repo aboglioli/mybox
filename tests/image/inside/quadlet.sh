@@ -9,6 +9,7 @@
 #
 # Usage: quadlet.sh
 set -euo pipefail
+shopt -s inherit_errexit
 
 readonly UNITS=/tmp/quadlet
 

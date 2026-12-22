@@ -5,18 +5,12 @@
 # the user's and stay as they are.
 #
 # Usage: sync-boxes
-# Environment: MYBOX_QUADLET_DIR (default $XDG_CONFIG_HOME/containers/systemd, else ~/.config/...)
+# Environment: see quadlets.sh
 set -euo pipefail
 shopt -s inherit_errexit nullglob
 
-SOURCE=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
-readonly SOURCE
-readonly QUADLETS=${MYBOX_QUADLET_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd}
-
-die() {
-    echo "mybox: $*" >&2
-    exit 1
-}
+# shellcheck source=quadlets.sh
+source "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/quadlets.sh"
 
 require_installation() {
     if [ ! -e "$QUADLETS/mybox@.container" ] && [ ! -L "$QUADLETS/mybox@.container" ]; then
@@ -29,8 +23,8 @@ relink_drop_ins() {
     for file in "$QUADLETS"/mybox@*.container.d/*.conf; do
         [ -L "$file" ] || continue
         drop_in=$(basename "$file" .conf)
-        if [ -f "$SOURCE/container/$drop_in.conf" ]; then
-            ln -sfn "$SOURCE/container/$drop_in.conf" "$file"
+        if [ -f "$CHECKOUT/container/$drop_in.conf" ]; then
+            ln -sfn "$CHECKOUT/container/$drop_in.conf" "$file"
         elif [ ! -e "$file" ]; then
             echo "removing deleted drop-in: ${file#"$QUADLETS"/}"
             rm -f "$file"
@@ -40,7 +34,7 @@ relink_drop_ins() {
 
 main() {
     require_installation
-    ln -sfn "$SOURCE/mybox@.container" "$QUADLETS/mybox@.container"
+    link_template
     relink_drop_ins
     systemctl --user daemon-reload
 }

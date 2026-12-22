@@ -8,19 +8,16 @@
 # The removal is etc-reset's: it happens at the next restart of the box.
 #
 # Usage: etc-prune [apply]
-# Environment: MYBOX_STATE (default /.mybox), MYBOX_LOWER (default /run/mybox/lower)
+# Environment: see box-paths.sh
 set -euo pipefail
 shopt -s inherit_errexit
 
-readonly UPPER=${MYBOX_STATE:-/.mybox}/etc/diff
-readonly LOWER=${MYBOX_LOWER:-/run/mybox/lower}/etc
-COMMANDS=$(dirname "${BASH_SOURCE[0]}")
+COMMANDS=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 readonly COMMANDS
-
-die() {
-    echo "mybox: $*" >&2
-    exit 1
-}
+# shellcheck source=box-paths.sh
+source "$COMMANDS/box-paths.sh"
+# shellcheck source=operator.sh
+source "$COMMANDS/operator.sh"
 
 main() {
     local action=${1:-} listing queued state relative
@@ -34,7 +31,7 @@ main() {
         case $state in
             same) echo "identical to image   $relative" ;;
             deleted)
-                if [ -e "$LOWER/$relative" ] || [ -L "$LOWER/$relative" ]; then continue; fi
+                if [ -e "$ETC_LOWER/$relative" ] || [ -L "$ETC_LOWER/$relative" ]; then continue; fi
                 echo "hides nothing        $relative"
                 ;;
             *) continue ;;
@@ -51,7 +48,7 @@ main() {
         echo "Dropping these changes nothing in /etc. Run: sudo mybox prune apply"
         return
     fi
-    [ -w "$UPPER" ] || die "run as root: sudo mybox prune apply"
+    require_root "prune apply"
     "$COMMANDS/etc-reset" "${dead[@]}" > /dev/null
     echo "Queued. Restart the box to apply."
 }

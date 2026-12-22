@@ -4,13 +4,18 @@
 #
 # Usage: 20-homebrew
 set -euo pipefail
+shopt -s inherit_errexit
+
+COMMANDS=$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../../../libexec/mybox
+readonly COMMANDS
+# shellcheck source=../../../libexec/mybox/box-paths.sh
+source "$COMMANDS/box-paths.sh"
 
 readonly UNIT=mybox-homebrew.service
-readonly MARKER=/var/lib/mybox/.marks/homebrew-bundle.done
 
 main() {
     local load_state
-    [ ! -e "$MARKER" ] || exit 0
+    [ ! -e "$BREWFILE_MARKER" ] || exit 0
     load_state=$(systemctl show --property LoadState --value "$UNIT")
     [ "$load_state" != masked ] || exit 0
     if systemctl is-active --quiet "$UNIT"; then

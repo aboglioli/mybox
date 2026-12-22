@@ -4,6 +4,7 @@
 #
 # Usage: 40-virt
 set -euo pipefail
+shopt -s inherit_errexit
 
 main() {
     systemctl is-active --quiet virtqemud.socket || { echo "virtqemud.socket is not listening: systemctl status virtqemud.socket"; exit 1; }

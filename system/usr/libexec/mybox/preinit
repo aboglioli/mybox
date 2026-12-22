@@ -29,9 +29,13 @@
 # Usage: preinit [arguments for systemd]
 set -uo pipefail
 
-# The host directory of this box, mounted by the quadlet.
-readonly STATE=/.mybox
-readonly RUNTIME=/run/mybox
+COMMANDS=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+readonly COMMANDS
+# shellcheck source=box-paths.sh
+source "$COMMANDS/box-paths.sh" || { echo "preinit: FATAL: cannot read $COMMANDS/box-paths.sh" >&2; exit 1; }
+
+readonly STATE=$BOX_STATE
+readonly RUNTIME=$BOX_RUNTIME
 readonly PARKED=$RUNTIME/preserved
 readonly OVERLAID_TREES=(etc)
 readonly BOUND_TREES=(var opt)
@@ -39,7 +43,6 @@ readonly MANAGED_TREES=("${OVERLAID_TREES[@]}" "${BOUND_TREES[@]}")
 # podman mounts a tmpfs here. It is deliberately not kept: with /var owning
 # the directory, the journal survives a restart of the box.
 readonly NEVER_PARKED=/var/log/journal
-readonly APPLY_ETC_RESET=/usr/libexec/mybox/apply-etc-reset
 # /sbin/init is a link on most distributions and guaranteed on none.
 readonly INIT_CANDIDATES=(/usr/lib/systemd/systemd /lib/systemd/systemd /sbin/init /usr/sbin/init)
 
@@ -128,7 +131,7 @@ publish_lower() {
 # The upper layer of /etc may only be edited while the overlay is not
 # mounted, which is now.
 apply_queued_resets() {
-    "$APPLY_ETC_RESET" || warn "the queued resets of /etc were not applied"
+    "$COMMANDS/apply-etc-reset" || warn "the queued resets of /etc were not applied"
 }
 
 require_unmounted() {

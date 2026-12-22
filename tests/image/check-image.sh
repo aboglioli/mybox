@@ -5,6 +5,7 @@
 #
 # Usage: check-image.sh <image> [contents | packages | quadlet]...   (default: all)
 set -euo pipefail
+shopt -s inherit_errexit
 
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.."
 

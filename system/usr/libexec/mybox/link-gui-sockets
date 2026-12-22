@@ -15,6 +15,7 @@
 # Environment: XDG_RUNTIME_DIR (default /run/user/<uid>)
 # For tests: MYBOX_GUI_DIR (default /mnt/host/gui)
 set -euo pipefail
+shopt -s inherit_errexit
 
 readonly SOURCE=${MYBOX_GUI_DIR:-/mnt/host/gui}
 readonly RUNTIME=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}

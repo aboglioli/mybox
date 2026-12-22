@@ -3,6 +3,7 @@
 # they answer for the rest, name what they left out, and never call a file
 # they could not read changed.
 set -euo pipefail
+shopt -s inherit_errexit
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 readonly COMMANDS=$PWD/system/usr/libexec/mybox
@@ -25,6 +26,7 @@ echo image > "$LOWER/sudoers";       echo image > "$UPPER/sudoers";      echo im
 echo image > "$LOWER/shadow";        echo boxed > "$UPPER/shadow";       echo boxed > "$ETC/shadow"
 echo image > "$LOWER/private/key";   echo box > "$UPPER/private/key";    echo box > "$ETC/private/key"
 echo box > "$UPPER/added";           echo box > "$ETC/added"
+echo image > "$LOWER/issue";         echo image > "$UPPER/issue";        echo image > "$ETC/issue"
 
 listing=$("$COMMANDS/etc-list" 2>&1)
 [[ $listing != *denied* && $listing != *mybox:* ]] || fail "readable files are reported as denied: $listing"
@@ -33,6 +35,7 @@ chmod 000 "$UPPER/sudoers" "$LOWER/sudoers" "$ETC/sudoers" "$LOWER/shadow" "$UPP
 
 expected="local    added
 changed  hosts
+same     issue
 denied   private/
 denied   shadow
 denied   sudoers"
@@ -62,5 +65,20 @@ if output=$("$COMMANDS/etc-diff" private/key 2>&1); then fail "a file in a close
 
 output=$("$COMMANDS/etc-diff" added) || fail "a file that only the box has does not compare"
 [[ $output == *"+box"* ]] || fail "a file that only the box has is not shown: $output"
+
+chmod 555 "$MYBOX_STATE/etc"
+# refused <what to run again> <command> [argument]: the command ends without
+# root and names the command to run with sudo.
+refused() {
+    local hint=$1 command=$2 output
+    shift 2
+    if output=$("$COMMANDS/$command" "$@" 2>&1); then fail "$command $* worked without root"; fi
+    [[ $output == *"mybox: run as root: sudo mybox $hint" ]] || fail "$command $* said: $output"
+}
+refused "reset ..." etc-reset hosts
+refused "reset-cancel" etc-reset --cancel
+refused "prune apply" etc-prune apply
+[ ! -e "$MYBOX_STATE/etc/reset.queue" ] || fail "a refused command queued something"
+"$COMMANDS/etc-reset" --list > /dev/null || fail "the queue cannot be read without root"
 
 echo "etc-without-root: ok"

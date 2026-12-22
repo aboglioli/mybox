@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Prints which build of mybox this box runs and the Arch snapshot it was
+# built from, as the image recorded them in os-release.
+#
+# Usage: version
+# Environment: MYBOX_OS_RELEASE (default /etc/os-release)
+set -euo pipefail
+shopt -s inherit_errexit
+
+readonly OS_RELEASE=${MYBOX_OS_RELEASE:-/etc/os-release}
+
+# Prints the value of one key, without the quotes os-release allows.
+read_os_release() {
+    local line
+    line=$(grep --max-count=1 "^$1=" "$OS_RELEASE" || true)
+    line=${line#*=}
+    line=${line#\"}
+    echo "${line%\"}"
+}
+
+main() {
+    local version revision snapshot
+    version=$(read_os_release IMAGE_VERSION)
+    revision=$(read_os_release MYBOX_REVISION)
+    snapshot=$(read_os_release VERSION_ID)
+    echo "mybox ${version:-unknown} (${revision:-unknown})"
+    echo "arch snapshot ${snapshot:-unknown}"
+}
+
+main "$@"

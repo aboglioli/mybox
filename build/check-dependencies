@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Fails when an installed package depends on one that is gone and that nobody
+# chose to remove. The trim removes the packages of remove-packages.txt past
+# pacman's dependency check, and then every package nothing depends on any
+# more: a dependency that went that way was never looked at. Only a name of
+# the list may be missing.
+#
+# Usage: check-dependencies <removed-package-list>
+set -euo pipefail
+shopt -s inherit_errexit
+export LC_ALL=C
+
+# Prints "<missing package> <package that needs it>" per broken dependency.
+# pacman -Dk fails when it finds any, which is the expected case here.
+find_missing_dependencies() {
+    local report
+    report=$(pacman -Dk 2>&1 || true)
+    sed -nE "s/^error: missing '([^']+)' dependency for '([^']+)'$/\1 \2/p" <<< "$report"
+}
+
+main() {
+    [ $# -eq 1 ] || { echo "usage: check-dependencies <removed-package-list>" >&2; exit 2; }
+    local missing needed_by unexpected=0 count=0
+    local -a removed
+    mapfile -t removed < <(sed -E 's/#.*//; s/[[:space:]]+//g; /^$/d' "$1")
+    # The check itself must work, or an empty result would pass everything.
+    pacman -Qq pacman > /dev/null || { echo "check-dependencies: pacman cannot read its database" >&2; exit 1; }
+
+    while read -r missing needed_by; do
+        [ -n "$missing" ] || continue
+        count=$((count + 1))
+        # Dependencies are named with a version at times: perl>=5.
+        if [[ " ${removed[*]} " != *" ${missing%%[<>=]*} "* ]]; then
+            echo "check-dependencies: $needed_by needs $missing, which is gone and not in $(basename "$1")" >&2
+            unexpected=$((unexpected + 1))
+        fi
+    done < <(find_missing_dependencies)
+
+    [ "$unexpected" -eq 0 ] || exit 1
+    echo "check-dependencies: ok ($count dependencies on removed packages, all listed)"
+}
+
+main "$@"

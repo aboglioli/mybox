@@ -22,13 +22,17 @@
 #   MYBOX_UID, MYBOX_GID   default 1000; keep-id maps exactly that uid
 #   MYBOX_SHELL            default /usr/bin/fish
 #   MYBOX_AUTHORIZED_KEYS  ssh public keys, separated by commas or newlines
-# For tests: MYBOX_ROOT (prefix of every path written, default none),
-#            MYBOX_INIT_ENVIRON (default /proc/1/environ)
+# For tests: MYBOX_ROOT (prefix of every path written, default none); see
+#            box-settings.sh
 set -euo pipefail
 shopt -s inherit_errexit nullglob
 
+COMMANDS=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+readonly COMMANDS
+# shellcheck source=box-settings.sh
+source "$COMMANDS/box-settings.sh"
+
 readonly ROOT=${MYBOX_ROOT:-}
-readonly INIT_ENVIRON=${MYBOX_INIT_ENVIRON:-/proc/1/environ}
 readonly FALLBACK_NAME=user
 readonly SUBORDINATE_IDS=100000:65536
 # Groups every login user joins. A variant adds its own with a file in the
@@ -69,12 +73,7 @@ read_owner_of_uid() {
 }
 
 read_configuration() {
-    local key value
-    while IFS='=' read -r -d '' key value; do
-        case $key in
-            MYBOX_*) [ -n "${!key:-}" ] || export "$key=$value" ;;
-        esac
-    done < "$INIT_ENVIRON"
+    export_box_settings
 
     if [ -n "${MYBOX_USER:-}" ]; then
         requested_name=$MYBOX_USER
@@ -82,8 +81,8 @@ read_configuration() {
     else
         requested_name=${MYBOX_HOST_USER:-$FALLBACK_NAME}
     fi
-    uid=${MYBOX_UID:-1000}
-    gid=${MYBOX_GID:-1000}
+    uid=${MYBOX_UID:-$DEFAULT_LOGIN_UID}
+    gid=${MYBOX_GID:-$DEFAULT_LOGIN_UID}
     shell=${MYBOX_SHELL:-/usr/bin/fish}
     authorized_keys=${MYBOX_AUTHORIZED_KEYS:-}
 }

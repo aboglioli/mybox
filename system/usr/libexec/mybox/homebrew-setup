@@ -18,17 +18,22 @@
 #
 # Usage: homebrew-setup
 # Environment: MYBOX_UID, from the container's unless the unit sets it (default 1000)
-# For tests: HOMEBREW_PARENT (default /home/linuxbrew), BREWFILE, BUNDLE_MARKER,
-#            MYBOX_INIT_ENVIRON (default /proc/1/environ)
+# For tests: HOMEBREW_PARENT (default /home/linuxbrew), BREWFILE; see
+#            box-paths.sh and box-settings.sh
 set -euo pipefail
 shopt -s inherit_errexit
+
+COMMANDS=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+readonly COMMANDS
+# shellcheck source=box-paths.sh
+source "$COMMANDS/box-paths.sh"
+# shellcheck source=box-settings.sh
+source "$COMMANDS/box-settings.sh"
 
 readonly BREW_REPOSITORY=https://github.com/Homebrew/brew
 readonly PARENT=${HOMEBREW_PARENT:-/home/linuxbrew}
 readonly PREFIX=$PARENT/.linuxbrew
 readonly BREWFILE=${BREWFILE:-/usr/share/mybox/Brewfile}
-readonly BUNDLE_MARKER=${BUNDLE_MARKER:-/var/lib/mybox/.marks/homebrew-bundle.done}
-readonly INIT_ENVIRON=${MYBOX_INIT_ENVIRON:-/proc/1/environ}
 
 # The login user, set once by resolve_user.
 user=
@@ -41,24 +46,10 @@ die() {
     exit 1
 }
 
-read_configured_uid() {
-    local key value
-    if [ -n "${MYBOX_UID:-}" ]; then
-        echo "$MYBOX_UID"
-        return
-    fi
-    while IFS='=' read -r -d '' key value; do
-        if [ "$key" = MYBOX_UID ] && [ -n "$value" ]; then
-            echo "$value"
-            return
-        fi
-    done < "$INIT_ENVIRON"
-    echo 1000
-}
-
 resolve_user() {
     local entry
-    uid=$(read_configured_uid)
+    export_box_settings
+    uid=${MYBOX_UID:-$DEFAULT_LOGIN_UID}
     entry=$(getent passwd "$uid") || die "no account with uid $uid"
     user=$(cut -d: -f1 <<< "$entry")
     gid=$(cut -d: -f4 <<< "$entry")
@@ -92,11 +83,11 @@ install_homebrew() {
 }
 
 install_bundle() {
-    [ ! -e "$BUNDLE_MARKER" ] || return 0
+    [ ! -e "$BREWFILE_MARKER" ] || return 0
     as_user "$PREFIX/bin/brew" bundle install --file "$BREWFILE"
     drop_downloads
-    mkdir -p "$(dirname "$BUNDLE_MARKER")"
-    touch "$BUNDLE_MARKER"
+    mkdir -p "$(dirname "$BREWFILE_MARKER")"
+    touch "$BREWFILE_MARKER"
     echo "homebrew-setup: $BREWFILE installed for $user"
 }
 

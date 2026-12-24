@@ -29,6 +29,9 @@ ln -s /usr/share/zoneinfo/Europe/Madrid "$UPPER/localtime"
 ln -s /usr/lib/systemd/system/a.service "$UPPER/systemd/system/a.service"
 ln -s ../os-release "$LOWER/os-release"; ln -s ../os-release "$UPPER/os-release"
 mknod "$UPPER/gone-from-image" c 0 0
+# What a daemon leaves in /etc is no file, and is listed all the same.
+mkfifo "$UPPER/ssh/agent.socket"
+echo image > "$LOWER/ssh/moduli";        mkfifo "$UPPER/ssh/moduli"
 echo precious > "$WORK/outside/file"
 
 expected="deleted  gone-from-image
@@ -37,6 +40,8 @@ deleted  locale.conf
 changed  localtime
 local    my file.conf
 same     os-release
+local    ssh/agent.socket
+changed  ssh/moduli
 same     ssh/sshd_config
 local    systemd/system/a.service"
 listing=$("$COMMANDS/etc-list")

@@ -144,6 +144,8 @@ and copies the result, because a deletion in a later layer frees nothing.
   `mybox list` / `diff` / `reset` / `prune` work from it. A deleted image file
   is a **whiteout** (char device 0:0) and much of `/etc` is symbolic links
   (enabled units, the timezone), so `find -type f` on the upper misses both.
+  Whatever walks the upper takes everything that is not a directory: a
+  socket left by a daemon is a change of the box too.
 - Only configuration lands in `/etc`. A unit of a package that keeps
   sockets or state there (pacman's keyring daemons) is masked, because in a
   box that path is the persistent layer; `check-boot` fails on a socket in

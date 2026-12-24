@@ -55,7 +55,7 @@ describe_etc() {
         line etc "not an overlay"
         return
     fi
-    changed=$(find "$ETC_UPPER" -mindepth 1 \( -type f -o -type l -o -type c \) 2> /dev/null | wc -l)
+    changed=$(find "$ETC_UPPER" -mindepth 1 ! -type d 2> /dev/null | wc -l)
     [ ! -f "$ETC_RESET_QUEUE" ] || queued=$(wc -l < "$ETC_RESET_QUEUE")
     line etc "$changed paths differ from the image's, $queued queued for reset"
 }

@@ -194,6 +194,8 @@ check_etc_commands() {
 
 # The checks of the box itself are `mybox health`, the ones a user runs.
 check_health() {
+    guest "nothing but files and links landed in /etc: a daemon keeps its sockets in /run" '[ -z "$(find /.mybox/etc/diff ! -type d ! -type f ! -type l ! -type c)" ]'
+    guest "the keyring daemons of pacman, which installs nothing in a box, are not started" '[ -z "$(systemctl list-units --no-legend --plain "*@etc-pacman.d-gnupg.*")" ]'
     as_user "mybox status describes the box" 'report=$(mybox status) && grep -q "^image     mybox " <<< "$report" && grep -q "^box       $(uname -n), running since " <<< "$report" && grep -q "^user      $(id -un) (uid 1000), in " <<< "$report" && grep -q "^etc       [0-9]* paths differ" <<< "$report"' 
     as_user "mybox health finds the box healthy" 'report=$(mybox health) && ! grep -q "^FAIL" <<< "$report" && grep -qx "ok    homebrew" <<< "$report"'
     guest "the box gets a check of its own, which fails" 'mkdir -p /etc/mybox/health.d && printf "#!/bin/sh\necho the service does not answer\nexit 1\n" > /etc/mybox/health.d/50-service && chmod +x /etc/mybox/health.d/50-service'

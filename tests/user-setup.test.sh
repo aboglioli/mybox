@@ -48,7 +48,11 @@ STUB
 cat > "$WORK/bin/gpasswd" <<'STUB'
 #!/usr/bin/env bash
 echo "gpasswd $*" >> "$LOG"
-sed -i "s/^\($3:.*\)\$/\1$2,/" "$DB/group"
+case $1 in
+    -a) sed -i "s/^\($3:.*\)\$/\1$2,/" "$DB/group" ;;
+    -d) sed -i "/^$3:/s/\(:\|,\)$2,/\1/" "$DB/group" ;;
+    *) exit 2 ;;
+esac
 STUB
 cat > "$WORK/bin/id" <<'STUB'
 #!/usr/bin/env bash
@@ -119,6 +123,23 @@ mkdir -p "$ROOT/etc/mybox/user-groups.d"
 echo local > "$ROOT/etc/mybox/user-groups.d/50-local.conf"
 boot
 grep -qx "gpasswd -a alan local" "$LOG" || fail "a group the box declares in /etc was not joined: $(cat "$LOG")"
+
+# A group that is no longer listed is left; one the owner joined by hand, and
+# so was never listed, is kept.
+"$WORK/bin/gpasswd" -a alan docker
+rm "$ROOT/usr/share/mybox/user-groups.d/variant.conf"
+boot
+[ "$(grep '^gpasswd ' "$LOG")" = "gpasswd -d alan extra" ] || fail "the user did not leave exactly the group that is no longer listed: $(cat "$LOG")"
+[ "$(groups_of alan)" = "wheel video render input kvm audio docker local " ] || fail "wrong groups after a list went: $(groups_of alan)"
+boot
+grep -q '^gpasswd ' "$LOG" && fail "a boot with nothing to change touched the groups: $(cat "$LOG")"
+
+# A box from before the record has none: nothing is removed on a guess.
+"$WORK/bin/gpasswd" -a alan extra
+rm "$ROOT/var/lib/mybox/user-groups"
+boot
+grep -q '^gpasswd ' "$LOG" && fail "a group was removed without a record that it was ever listed: $(cat "$LOG")"
+[ "$(sort "$ROOT/var/lib/mybox/user-groups" | tr '\n' ' ')" = "audio input kvm local render video wheel " ] || fail "wrong record: $(cat "$ROOT/var/lib/mybox/user-groups")"
 
 for unusable in John.Doe 9lives git "a b" "$(printf 'x%.0s' {1..33})"; do
     new_box "MYBOX_HOST_USER=$unusable"

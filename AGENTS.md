@@ -144,6 +144,12 @@ and copies the result, because a deletion in a later layer frees nothing.
   `mybox list` / `diff` / `reset` / `prune` work from it. A deleted image file
   is a **whiteout** (char device 0:0) and much of `/etc` is symbolic links
   (enabled units, the timezone), so `find -type f` on the upper misses both.
+  Whatever walks the upper takes everything that is not a directory: a
+  socket left by a daemon is a change of the box too.
+- Only configuration lands in `/etc`. A unit of a package that keeps
+  sockets or state there (pacman's keyring daemons) is masked, because in a
+  box that path is the persistent layer; `check-boot` fails on a socket in
+  the upper.
 - **The upper layer of `/etc` is never edited while the overlay is mounted.**
   `reset` and `prune apply` append to `/.mybox/etc/reset.queue`; `preinit`
   runs `apply-etc-reset` before it mounts `/etc`. That script checks every
@@ -170,8 +176,11 @@ and copies the result, because a deletion in a later layer frees nothing.
   Never set a user-configurable value with `Environment=` in the template; add a
   separate default variable like `MYBOX_HOST_USER`. That is why `05-user.conf`
   is all comments.
-- Creation is one-shot; group binding runs every boot. If the uid is already
-  owned, group binding retargets to the owner. Do not add checks that abort the
+- Creation is one-shot; group binding runs every boot, and membership follows
+  the lists both ways: a group that was listed and no longer is, is left.
+  `user-setup` records what was listed in `/var/lib/mybox/user-groups`, so a
+  group the owner joined by hand is never removed on a guess. If the uid is
+  already owned, group binding retargets to the owner. Do not add checks that abort the
   unit: a wedged `user-setup` locks the box out.
 - `just enter` / `login` default to the uid-1000 account resolved inside the
   box, so renamed or older boxes keep working. `MYBOX_USERNAME` overrides.
@@ -197,7 +206,9 @@ login out.
   A unit that must not start whatever asks for it (udev, kernel mounts, the
   ostree generator that flatpak pulls in and that would mount over `/var`) is
   **masked** with a link to `/dev/null` under `system/etc/systemd/`. Do not also
-  list it as `disable`.
+  list it as `disable`. Mask a template (`gpg-agent@.socket`), never one of its
+  instances: `preset-all` deletes the mask of an instance, and the build says
+  nothing.
 - User units are named one by one because `--global preset-all` would turn on
   the whole vendor set. `pipewire.socket` is disabled globally: a box with
   `10-gui` is a client of the host's pipewire, and a daemon in the box racing
@@ -394,6 +405,8 @@ existing box that edited it will see.
 - A box adds recipes, groups and health checks under `/etc/mybox/`.
 - `mybox health`; variants as directories of plain files with one build file.
 - sshd follows OpenSSH's algorithms.
+- pacman's keyring sockets masked; `mybox list` and `status` see every kind
+  of entry; the user leaves a group that is no longer listed.
 - Shared definitions in sourced files; `mybox status`; lint finds its scripts,
   checks their shape and the workflows; the image check parses its own
   configuration.

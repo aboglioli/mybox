@@ -405,6 +405,8 @@ existing box that edited it will see.
 - A box adds recipes, groups and health checks under `/etc/mybox/`.
 - `mybox health`; variants as directories of plain files with one build file.
 - sshd follows OpenSSH's algorithms.
+- pacman's keyring sockets masked; `mybox list` and `status` see every kind
+  of entry; the user leaves a group that is no longer listed.
 - Shared definitions in sourced files; `mybox status`; lint finds its scripts,
   checks their shape and the workflows; the image check parses its own
   configuration.

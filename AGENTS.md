@@ -176,8 +176,11 @@ and copies the result, because a deletion in a later layer frees nothing.
   Never set a user-configurable value with `Environment=` in the template; add a
   separate default variable like `MYBOX_HOST_USER`. That is why `05-user.conf`
   is all comments.
-- Creation is one-shot; group binding runs every boot. If the uid is already
-  owned, group binding retargets to the owner. Do not add checks that abort the
+- Creation is one-shot; group binding runs every boot, and membership follows
+  the lists both ways: a group that was listed and no longer is, is left.
+  `user-setup` records what was listed in `/var/lib/mybox/user-groups`, so a
+  group the owner joined by hand is never removed on a guess. If the uid is
+  already owned, group binding retargets to the owner. Do not add checks that abort the
   unit: a wedged `user-setup` locks the box out.
 - `just enter` / `login` default to the uid-1000 account resolved inside the
   box, so renamed or older boxes keep working. `MYBOX_USERNAME` overrides.

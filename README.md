@@ -287,8 +287,10 @@ pubkey-only; the runtime user has an empty password (console/`podman
 exec` entry only) and NOPASSWD sudo.
 
 The account is created once; its groups (`wheel video render input audio
-kvm`, plus those a variant image adds, such as `libvirt` in virt) are
-re-applied on every start.
+kvm`, plus those a variant image adds, such as `libvirt` in virt, and those
+you list in `/etc/mybox/user-groups.d/<name>.conf`) are applied on every
+start. A group that is no longer listed is left at the next start; one you
+joined by hand with `gpasswd` is never touched.
 
 ## Adding software
 

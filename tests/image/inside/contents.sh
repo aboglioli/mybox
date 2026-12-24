@@ -37,6 +37,12 @@ check_enabled_units() {
         [ -L "/etc/systemd/user/default.target.wants/$unit.service" ] || fail "the user unit $unit.service is not enabled"
     done
     [ "$(readlink /etc/systemd/system/systemd-udevd.service)" = /dev/null ] || fail "units of a real machine are not masked"
+    # The template, not the instance: preset-all removes the mask of an instance.
+    local wanted template
+    for wanted in /usr/lib/systemd/system/sockets.target.wants/*@etc-pacman.d-gnupg.socket; do
+        template=$(basename "${wanted%%@*}")@.socket
+        [ "$(readlink "/etc/systemd/system/$template")" = /dev/null ] || fail "$template would put a socket in /etc: it is not masked"
+    done
     [ "$(readlink /etc/systemd/system-generators/ostree-system-generator)" = /dev/null ] || fail "the ostree generator is not masked"
     systemd-analyze verify /usr/lib/systemd/system/mybox-*.service /usr/lib/systemd/system/flatpak-setup.service \
         /usr/lib/systemd/system/proc-unmask.service || fail "a unit file does not parse"

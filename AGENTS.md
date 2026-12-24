@@ -144,6 +144,10 @@ and copies the result, because a deletion in a later layer frees nothing.
   `mybox list` / `diff` / `reset` / `prune` work from it. A deleted image file
   is a **whiteout** (char device 0:0) and much of `/etc` is symbolic links
   (enabled units, the timezone), so `find -type f` on the upper misses both.
+- Only configuration lands in `/etc`. A unit of a package that keeps
+  sockets or state there (pacman's keyring daemons) is masked, because in a
+  box that path is the persistent layer; `check-boot` fails on a socket in
+  the upper.
 - **The upper layer of `/etc` is never edited while the overlay is mounted.**
   `reset` and `prune apply` append to `/.mybox/etc/reset.queue`; `preinit`
   runs `apply-etc-reset` before it mounts `/etc`. That script checks every
@@ -197,7 +201,9 @@ login out.
   A unit that must not start whatever asks for it (udev, kernel mounts, the
   ostree generator that flatpak pulls in and that would mount over `/var`) is
   **masked** with a link to `/dev/null` under `system/etc/systemd/`. Do not also
-  list it as `disable`.
+  list it as `disable`. Mask a template (`gpg-agent@.socket`), never one of its
+  instances: `preset-all` deletes the mask of an instance, and the build says
+  nothing.
 - User units are named one by one because `--global preset-all` would turn on
   the whole vendor set. `pipewire.socket` is disabled globally: a box with
   `10-gui` is a client of the host's pipewire, and a daemon in the box racing

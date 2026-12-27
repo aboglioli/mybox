@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Health check: the first boot added Flathub as a remote.
+# Health check: the first boot added Flathub as a remote. A box whose owner
+# masked the unit has chosen to go without, and is healthy.
 #
 # Usage: 20-flathub
 set -euo pipefail
@@ -10,8 +11,15 @@ readonly COMMANDS
 # shellcheck source=../../../libexec/mybox/box-paths.sh
 source "$COMMANDS/box-paths.sh"
 
+readonly UNIT=flatpak-setup.service
+
 main() {
-    [ -e "$FLATHUB_MARKER" ] || { echo "Flathub is not added yet, it needs network: journalctl -u flatpak-setup"; exit 1; }
+    local load_state
+    [ ! -e "$FLATHUB_MARKER" ] || exit 0
+    load_state=$(systemctl show --property LoadState --value "$UNIT")
+    [ "$load_state" != masked ] || exit 0
+    echo "Flathub is not added yet, it needs network: journalctl -u $UNIT"
+    exit 1
 }
 
 main "$@"

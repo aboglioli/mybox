@@ -12,5 +12,9 @@ write:
     # /etc/mybox/user-groups.d/docker.conf
     docker
 
-Membership is only added. Removing a file does not remove the user from the
-group: gpasswd -d <user> <group>.
+Membership follows the lists. When a group is no longer listed, because the
+image lost the package or the box deleted its file, the next boot takes the
+user out of it. The groups that were listed are recorded in
+/var/lib/mybox/user-groups; a group the user joined by hand is not in it and
+is never touched. A box that last ran an image without that record keeps what
+it has: gpasswd -d <user> <group>.

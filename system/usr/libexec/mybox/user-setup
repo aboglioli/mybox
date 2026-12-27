@@ -4,8 +4,9 @@
 #
 # Runs at every boot. The account is written to /etc, which persists, so it is
 # created once; later boots only repeat what can drift. Groups are bound at
-# every boot because a box that moves to an image with more packages has to
-# join their groups with the account it already has.
+# every boot because a box that moves to an image with other packages has to
+# join their groups, and leave those of the packages that went, with the
+# account it already has.
 #
 # Nothing here may abort over a state it can live with: a failed run leaves a
 # box nobody can log in to. A name that cannot be used falls back to `user`,
@@ -40,6 +41,9 @@ readonly SUBORDINATE_IDS=100000:65536
 # instead of changing this list.
 readonly BASE_GROUPS=(wheel video render input audio kvm)
 readonly GROUP_DIRECTORIES=("$ROOT/usr/share/mybox/user-groups.d" "$ROOT/etc/mybox/user-groups.d")
+# The listed groups the user was in after the last run, one per line. It is
+# what tells a group that was listed once from one the owner joined by hand.
+readonly BOUND_GROUPS=$ROOT/var/lib/mybox/user-groups
 
 # The configuration, set once by read_configuration.
 requested_name=
@@ -172,17 +176,45 @@ read_wanted_groups() {
     done
 }
 
-# A group that does not exist belongs to a package this image does not have.
-join_groups() {
-    local wanted current group
+is_member_of() {
+    local groups
+    groups=$(id -nG "$name")
+    [[ " $groups " == *" $1 "* ]]
+}
+
+# Makes the user's membership follow the lists: joins every listed group,
+# and leaves a group that was listed at an earlier boot and no longer is,
+# because its variant went or the box deleted its file. A listed group that
+# does not exist belongs to a package this image does not have. A group that
+# was never listed is the owner's and is not touched.
+bind_groups() {
+    local wanted group bound=""
     wanted=$(read_wanted_groups | sort -u)
-    current=$(id -nG "$name")
     while IFS= read -r group; do
         has_group "$group" || continue
-        [[ " $current " != *" $group "* ]] || continue
-        gpasswd -a "$name" "$group" > /dev/null
-        say "added $name to $group"
+        if ! is_member_of "$group"; then
+            gpasswd -a "$name" "$group" > /dev/null
+            say "added $name to $group"
+        fi
+        bound+=$group$'\n'
     done <<< "$wanted"
+
+    if [ -f "$BOUND_GROUPS" ]; then
+        while IFS= read -r group; do
+            if [ -z "$group" ] || grep -qxF -- "$group" <<< "$wanted" || ! is_member_of "$group"; then
+                continue
+            fi
+            if gpasswd -d "$name" "$group" > /dev/null; then
+                say "removed $name from $group, which nothing lists any more"
+            else
+                say "could not remove $name from $group; trying again at the next boot"
+                bound+=$group$'\n'
+            fi
+        done < "$BOUND_GROUPS"
+    fi
+
+    install -d -m 0755 "$(dirname "$BOUND_GROUPS")"
+    printf '%s' "$bound" > "$BOUND_GROUPS" || say "could not record the groups of $name"
 }
 
 # With linger the user manager and /run/user/<uid> exist before any login,
@@ -201,7 +233,7 @@ main() {
     select_account
     create_account
     write_authorized_keys
-    join_groups
+    bind_groups
     enable_linger
 }
 
